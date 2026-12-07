@@ -89,3 +89,20 @@ def test_oracle_filter_passes_only_true_triplets():
     assert abs(oracle["triplets_kept_per_event"] - n_true) < 1e-6
     assert oracle["efficiency"]["value"] >= plain["efficiency"]["value"] - 0.002
     assert oracle["ghost_rate"]["value"] < plain["ghost_rate"]["value"]
+
+
+def test_perfect_hit_vertex_suppresses_pileup_before_seeding():
+    """With the true collision of every hit, the seeder only combines hits from one
+    collision: fewer kept doublets, almost no fake triplets, and no efficiency loss
+    at loose windows (it should rather gain, since wrong-hit pickup stops)."""
+    from pileup_tf.evaluate import truth_hit_vertex
+
+    cfg, t = _high_pileup_sample()
+    cfg.seeding.tol_xy, cfg.seeding.dphi_max = 0.4, 0.02
+    cfg.seeding.vertex_dz_max = cfg.seeding.vertex_dt_max = 1e-3
+    plain = run_classic(t, cfg, use_time=False)
+    vtx = run_classic(t, cfg, use_time=False, make_hit_vertex=truth_hit_vertex(cfg))
+    assert vtx["doublets_kept_per_event"] < 0.8 * plain["doublets_kept_per_event"]
+    assert vtx["fake_triplet_fraction"]["value"] < 0.05
+    assert vtx["efficiency"]["value"] >= plain["efficiency"]["value"]
+    assert vtx["ghost_rate"]["value"] < plain["ghost_rate"]["value"]

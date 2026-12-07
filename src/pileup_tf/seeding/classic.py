@@ -67,17 +67,26 @@ def _closest_per_query(query, cand, d2):
 
 
 def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
-                use_time: bool = False, triplet_filter=None) -> SeedingResult:
+                use_time: bool = False, triplet_filter=None, hit_vertex=None) -> SeedingResult:
     """x, y, z, t, plane: arrays over the hits of one event in the vertex region,
     with plane in [0, len(plane_z)).
 
     triplet_filter: optional callable (n, 3) hit-index array -> boolean keep mask,
-    applied between triplet finding and following (e.g. a learned scorer)."""
+    applied between triplet finding and following (e.g. a learned scorer).
+    hit_vertex: optional (z0, t0) arrays, a per-hit estimate of the hit's collision
+    (pileup suppression before seeding). Hits are only combined when their
+    estimates agree within cfg.vertex_dz_max / cfg.vertex_dt_max; nan never agrees."""
     plane_z = np.asarray(plane_z, dtype=float)
     n_planes = plane_z.size
     use_time = use_time and sigma_t > 0 and bool(np.all(np.isfinite(t)))
     dt_max = cfg.time_cut_nsigma * np.sqrt(2.0) * sigma_t
     tc = t - np.sqrt(x**2 + y**2 + z**2) / C_LIGHT  # time at the origin, assuming beta = 1
+    use_vtx = hit_vertex is not None
+    if use_vtx:
+        vz, vt = (np.asarray(v, dtype=float) for v in hit_vertex)
+
+    def same_collision(za, ta, zb, tb):
+        return (np.abs(za - zb) < cfg.vertex_dz_max) & (np.abs(ta - tb) < cfg.vertex_dt_max)
     r = np.hypot(x, y)
     phi = np.arctan2(y, x)
     tol = cfg.tol_xy
@@ -99,6 +108,8 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
         ok &= np.abs(z0) < cfg.z0_max
         if use_time:
             ok &= np.abs(tc[a] - tc[b]) < dt_max
+        if use_vtx:
+            ok &= same_collision(vz[a], vt[a], vz[b], vt[b])
         a, b = a[ok], b[ok]
         n_doublets_kept += a.size
 
@@ -111,6 +122,8 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
         ok = np.abs(dy) < tol
         if use_time:
             ok &= np.abs(tc[c] - 0.5 * (tc[a[q]] + tc[b[q]])) < dt_max
+        if use_vtx:
+            ok &= same_collision(vz[c], vt[c], 0.5 * (vz[a[q]] + vz[b[q]]), 0.5 * (vt[a[q]] + vt[b[q]]))
         q, c = q[ok], c[ok]
         seeds.append((a[q], b[q], c, np.full(q.size, i), (x[c] - xp[q]) ** 2 + dy[ok] ** 2))
 
@@ -132,6 +145,8 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
     misses = np.zeros(nc, dtype=np.int64)
     nfound = np.full(nc, 3)
     tsum = tc[h1] + tc[h2] + tc[h3]
+    if use_vtx:
+        vzsum, vtsum = vz[h1] + vz[h2] + vz[h3], vt[h1] + vt[h2] + vt[h3]
     active = nxt < n_planes
 
     while active.any():
@@ -146,6 +161,9 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
             ok = np.abs(y[h] - yp[q]) < tol
             if use_time:
                 ok &= np.abs(tc[h] - tsum[sel[q]] / nfound[sel[q]]) < dt_max
+            if use_vtx:
+                n_q = nfound[sel[q]]
+                ok &= same_collision(vz[h], vt[h], vzsum[sel[q]] / n_q, vtsum[sel[q]] / n_q)
             q, h = q[ok], h[ok]
             q, h, d2 = _closest_per_query(q, h, (x[h] - xp[q]) ** 2 + (y[h] - yp[q]) ** 2)
 
@@ -155,6 +173,9 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
             resid[s] += d2
             nfound[s] += 1
             tsum[s] += tc[h]
+            if use_vtx:
+                vzsum[s] += vz[h]
+                vtsum[s] += vt[h]
             missed = np.ones(sel.size, dtype=bool)
             missed[q] = False
             misses[s] = 0

@@ -73,6 +73,9 @@ class Seeding:
     max_miss: int = 1  # consecutive planes without a hit before following stops
     min_hits: int = 3
     max_shared_frac: float = 0.3  # clean-up: reject candidates sharing more hits than this
+    # used only when a per-hit collision estimate (z0, t0) is given (pileup suppression)
+    vertex_dz_max: float = 3.0
+    vertex_dt_max: float = 0.06
 
 
 @dataclass
