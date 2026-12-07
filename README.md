@@ -11,33 +11,47 @@ candidate combinations explodes, and so does the processing time per event. This
 project asks whether a learned filter can remove fake candidates early, cheaply
 enough to pay for its own run time, at μ = 40 (the High-Luminosity LHC regime).
 
-**Status: work in progress.** The toy detector and tuned baseline (M1) are done, and so
-is the CPU/GPU timing check (M2b). Training the model (M2) is next.
+**Status: work in progress.** Toy detector, baselines and headroom studies are done.
+The model is not trained yet. All numbers below are from the benchmark setup
+(`configs/benchmark.yaml`) at μ = 40, from 10-event probes; full scans are next.
 
 ## Results so far
-![Seeding time per event and filter cost, CPU vs GPU](docs/bench_timing_mu40.png)
-
-- **A fair baseline.** The classic seeding windows are tuned per μ to 99% efficiency
-  on a separate sample. At μ = 40 the tuned seeder takes about 85 ms/event on one CPU core.
-- **Headroom, measured with a perfect (truth) filter.** Wider windows recover
-  low-momentum tracks. The classic algorithm, however, then drowns in fake candidates:
-  its time grows from 85 to 267 ms, and its efficiency collapses at very wide windows.
-  Removing every fake raises efficiency from 98.93% to 99.29% ± 0.09% and cuts ghost
-  tracks 2.6×. That is the ceiling for any learned filter here.
-- **Does a filter pay for its own run time?** On a GPU (a ~2/7 slice of an A100), a
-  20k-parameter local-attention model costs **2.5 ms/event**, copies included. Classic
-  seeding plus this filter at the wider windows then takes **87 ms, the same as tuned
-  classic**. On one CPU core the same model costs about 110 ms, so it pays off only at
-  the widest windows. A 141k-parameter model costs 14 ms on the GPU.
-- **Not shown yet:** the model is untrained, so these are timing results only. Whether a
-  trained 20k model reaches the perfect-filter gain is the M2 question.
+- **A realistic classic baseline.** The reference seeder follows the published
+  *Search by Triplet* algorithm used for the LHCb vertex detector (written from the
+  paper, `seeding/sbt.py`). It makes about one seed per track and takes **13–17 ms per
+  event** on one CPU core at μ = 40. My first, simpler seeder took 74–106 ms for the
+  same events; earlier timing claims based on it are superseded.
+- **Where the losses are.** Efficiency is about 97–98%, limited by low-momentum and
+  displaced tracks (from K_S-like decays), which scatter in the detector material.
+  Opening the search windows recovers them (displaced-track efficiency 34% → 71%),
+  but **ghost tracks double** (0.15% → 0.32%), mostly from hits of different collisions.
+- **What collision information buys (headroom, measured with truth).** Giving the
+  seeder each hit's collision cuts ghosts about **10×** (0.32% → 0.03%) at the wide
+  windows, with +0.15% efficiency and no change in time. A 20 ps hit-time cut gets
+  most of this (0.05%). So does a per-hit collision-position estimate **without any
+  timing** (0.08%). The latter is the target for the learned model: recover what
+  picosecond timing detectors give, without the timing hardware.
+- **Model cost (timing check, untrained).** A 20k-parameter local-attention model costs
+  2.5 ms/event on a GPU (a ~2/7 slice of an A100), copies included, i.e. ~15–20% of
+  the seeding time. On one CPU core it costs ~110 ms, too slow against a 15 ms baseline.
+- **Not shown yet:** a trained model. Whether it reaches the "no timing" line above,
+  and at what cost, is the M2 question.
 
 Built with Python, NumPy and PyTorch (CPU and CUDA), on CERN SWAN GPUs. Every result
 comes from a script in `scripts/`, with seeded, non-overlapping event samples and
-68% intervals. Raw numbers are in `docs/bench/` and `configs/tuned/`.
+68% intervals. Raw numbers are in `docs/bench/` and `configs/`.
 
-## Tuned baseline: what it shows
+## History: first seeder (v1) and what it taught
+The sections below come from the first, simpler seeder (`seeding/classic.py`, code
+defaults). It seeded every triplet and cleaned up at the end, so it produced ~7 seeds
+per track and was 5–7× slower than the search-by-triplet baseline. The physics lessons
+still hold; its absolute timings and "time a filter can save" do not.
+
 ![Tuned classic baseline vs pileup](docs/baseline_scan_tuned_eff99.png)
+
+CPU/GPU timing check of the untrained filter, measured against v1:
+
+![Seeding time per event and filter cost, CPU vs GPU (v1 baseline)](docs/bench_timing_mu40.png)
 
 The windows are tuned per μ to 99% efficiency (`configs/tuned/classic_eff99.yaml`)
 and evaluated on 200 separate events per μ.
@@ -74,19 +88,27 @@ and evaluated on 200 separate events per μ.
   Each collision has a negative-binomial multiplicity with a mean of 30 particles in 2 < η < 5.
 - **Hit effects:** 98% efficiency, noise hits, Highland multiple scattering,
   and per-hit time resolution σt (≤ 0 disables timing).
+- **Displaced decays (optional):** K_S-like neutral particles (cτ = 26.8 mm) decaying to
+  two charged pions away from the collision point.
 
-All defaults are in `src/pileup_tf/config.py`. YAML files such as `configs/default.yaml`
-only override the values they list.
+All defaults are in `src/pileup_tf/config.py`. YAML files only override the values they
+list. **`configs/benchmark.yaml` is the reference setup** for milestone 2: search-by-triplet
+seeding, no beamline-pointing cut, 0.5 displaced decays per collision, 97% hit
+efficiency, 20 noise hits per plane, 1.5% X₀ per plane.
 
-## Classic baseline (`seeding/classic.py`)
-The seeder runs in four steps:
-1. Doublets on consecutive planes, cut on Δφ, dr/dz and pointing to the beamline.
-2. Triplets, by extrapolating each doublet to the next plane.
-3. Forward following, allowing at most one missing plane in a row.
-4. Greedy clean-up of candidates that share hits.
+## Classic baselines
+- **`seeding/sbt.py` (reference):** search-by-triplet style, from the published algorithm
+  (Cámpora Pérez et al., IEEE Access 2019). Planes are processed from the downstream end
+  towards the beam. At each plane, existing tracks are extended first; new triplets are
+  then seeded only from unused hits, keeping the best triplet per middle hit. Three-hit
+  tracks are kept only if clean.
+- **`seeding/classic.py` (v1, history):** seeds every triplet on every plane, follows all
+  of them, and removes duplicates at the end.
 
-With `use_time`, each step also requires the time-of-flight-corrected hit times to
-agree within 3·√2·σt.
+Both support the same options: Δφ and extrapolation windows, an optional
+beamline-pointing cut, an optional hit-time cut (time-of-flight-corrected times agree
+within 3·√2·σt), a triplet-filter hook, and a per-hit collision estimate (z₀, t₀): hits
+are only combined when their estimates agree.
 
 ## Usage
 ```bash
@@ -100,6 +122,9 @@ python3 -m venv --system-site-packages .venv && .venv/bin/pip install --no-deps 
 # fair baseline: tune windows per mu to 99 % efficiency, then evaluate with the frozen cuts
 .venv/bin/python scripts/tune_classic.py --target-eff 0.99 --out configs/tuned/classic_eff99.yaml
 .venv/bin/python scripts/scan.py --tuned configs/tuned/classic_eff99.yaml --out-dir outputs/scan_tuned
+
+# reference benchmark setup (search-by-triplet seeding, displaced decays, no pointing cut)
+.venv/bin/python scripts/scan.py --config configs/benchmark.yaml --n-events 200 --out-dir outputs/scan_benchmark
 ```
 Keep large samples on EOS (`/eos/user/...`), not AFS. `data/` and `outputs/` are git-ignored.
 
@@ -119,30 +144,38 @@ seeds are therefore independent:
 | M2 training / validation / test | 2000 / 3000 / 4000 (reserved) |
 
 ## Evaluation protocol for milestone 2 (fixed before any model exists)
-1. **Fair baseline.** The classic cuts are retuned per μ and per timing setting to
-   the same target efficiency (99%) with `tune_classic.py`. The frozen settings
-   are in `configs/tuned/`, and the comparison always uses those, never the defaults.
-2. **Equal efficiency.** Sweep each method's operating curve (efficiency vs cost) on
-   the *same* evaluation events, and read the comparison off the curves. A single
-   tuned point is not enough: the tuned cuts reproduce 99% only within ±0.1–0.2%
-   on a new sample. At 99% efficiency, compare per event:
+1. **Fair baseline.** The reference is the search-by-triplet seeder on the benchmark setup,
+   with its windows retuned per μ and per timing setting on the tuning sample, and
+   frozen in `configs/tuned/`. It includes the strong non-ML option "hit-time cut plus
+   wider windows". (The v1 tuning to 99% in `configs/tuned/classic_eff99.yaml` is history;
+   the benchmark setup tops out around 98.4%.)
+2. **Equal efficiency.** Sweep each method's operating curve (efficiency vs ghost rate and
+   time) on the *same* evaluation events, and read the comparison off the curves. A single
+   tuned point is not enough: tuned cuts reproduce their efficiency only within
+   ±0.1–0.2% on a new sample. At equal efficiency, compare per event:
    - triplets kept,
    - ghost rate,
    - wall time, with model inference *included*, on every device in the
      M2b benchmark (below), following its timing rules.
 3. **Robustness.** Train on μ = 1 to 30 only, then test at μ = 40, which the model never saw.
-4. **Harder setups.** Repeat the comparison with fewer planes, more noise and lower hit
-   efficiency (config changes only). That is where efficiency gains could appear.
+4. **Timing scan.** Repeat the comparison for hit-time resolutions none / 80 / 40 / 20 ps:
+   the learned estimate should matter most where timing is absent or coarse. Also report
+   displaced-track efficiency separately, so pileup suppression cannot quietly remove
+   tracks that do not point back to a collision.
 5. **Splits by seed.** Train, validation and test events come from disjoint seeds (table above).
 6. **Same metrics.** Both methods go through `metrics.py`, with the same 70%
    matching and the same 68% Clopper–Pearson intervals.
 
 ## Roadmap
-- **M1 (done):** toy detector, classic baseline tuned per μ, metrics harness.
+- **M1 (done):** toy detector, metrics harness, v1 baseline.
+- **M1b (done):** search-by-triplet reference seeder, benchmark setup with displaced decays,
+  headroom of pileup suppression measured with truth.
 - **M2b timing check (done):** untrained-model timing on CPU and GPU (`scripts/bench_filter.py`,
   `notebooks/bench_filter_swan.ipynb`); a GPU port of the classic seeder is still to do.
-- **M2 (next):** train the local-attention filter, with and without hit time.
-  Compare it with the tuned baseline at equal efficiency.
+- **M2 (next):** retune the reference seeder on the benchmark setup; then train a
+  local-attention model that estimates each hit's collision (z₀, plus t₀ when the hit
+  has a time), used by the seeder for pileup suppression before seeding. Compare it with
+  the hit-time cut across timing resolutions.
 - **M3:** compress the model (int8 or distilled) and measure latency on an Apple M4 (MLX / Core ML).
 - **M4:** cross-attention matching between vertex-region and downstream segments.
 
