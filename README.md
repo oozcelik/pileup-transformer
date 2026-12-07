@@ -6,7 +6,10 @@ collisions happen at once. Built on a fully public toy detector; no
 experiment-internal code or data.
 
 **Status: work in progress.** Toy detector, LHCb-style baseline and headroom studies
-are done. The model is not trained yet.
+are done. A first model is trained and evaluated on open TrackML data at μ = 200
+([results](#open-data-trackml-at-μ--200-trigger-use-case)): it beats the classic
+methods when a moderate share of hits may be kept, not yet at the tightest budgets.
+On the toy detector the model is not trained yet.
 
 ## How it works (no physics needed)
 ![Explainer: many collisions, hits, search window, collision tagging](docs/explainer.png)
@@ -55,27 +58,69 @@ All numbers: benchmark setup (`configs/benchmark.yaml`), μ = 40, 50 evaluation 
 - **Model cost (timing check, untrained).** A 20k-parameter local-attention model costs
   2.5 ms/event on a GPU (a ~2/7 slice of an A100), copies included. On one CPU core it
   costs ~110 ms, too slow against a 15–35 ms baseline.
-- **Not shown yet:** a trained model. Whether it reaches the green "model target" line,
-  and at what cost, is the M2 question.
+- **Not shown yet:** a model trained on the toy detector. Whether it reaches the green
+  "model target" line, and at what cost, is the M2 question. (A model trained on TrackML
+  is below.)
 
 ### Open data: TrackML at μ = 200 (trigger use case)
 In a trigger, the goal is less work: keep the hits of the one interesting collision (here
-a top-quark pair, 2.3% of all hits) and drop the rest before tracking. The study uses the
+a top-quark pair, 2.4% of all hits) and drop the rest before tracking. The study uses the
 four innermost cylindrical sensor layers around the beam (the *barrel pixel layers*,
 radii 32–172 mm), where tracking usually starts.
 
-![Hard-scatter hits kept vs hits kept, TrackML](docs/trackml_baseline.png)
+Every method first estimates where the interesting collision sits along the beam, then
+keeps the hits that seem to come from within a window around it. Each point on a curve is
+one window size (0.05–10 mm). Up and to the left is better: more interesting hits kept
+for less tracking work.
 
-- **Non-ML baselines** (100 events): straight-line *pairs* of hits keep 90% of the
-  interesting hits (particles above 1 GeV) only by keeping 60% of all hits. *Triplets*
-  are much cleaner, but never reach more than ~83% of the interesting hits. Both first
-  have to locate the interesting collision; they get it within 0.5 mm in only about 70%
-  of events.
-- **Headroom:** if each hit's collision position were known, 100% of the interesting
-  hits could be kept with only 3–8% of all hits (±0.05–0.5 mm). TrackML packs its
-  collisions very densely (about 25 per mm), which sets this floor.
-- **The model's job:** estimate each hit's collision position well enough to get from the
-  blue/orange curves towards the green line.
+![Hard-scatter hits kept vs hits kept, TrackML, trained model](docs/trackml_eval.png)
+
+All numbers: 15 test events, never used in training or model selection.
+
+- **Classic methods (no ML).** Straight-line *pairs* of hits are unselective. *Triplets*
+  (three aligned hits) are very clean: at 4.7% of all hits they keep 72% of the
+  interesting fast-track hits (pT > 1 GeV). But they lose slow, curling tracks: over
+  all pT they never pass 64%.
+- **The model.** A 244k-parameter attention model on a graph of candidate hit pairs
+  estimates each hit's collision position: within 0.5 mm for 85% of hits from
+  particles above 1 GeV (median error 0.09 mm), and for 50% of hits below 0.5 GeV.
+- **Where it wins.** Counting interesting hits of all pT (right), it matches the triplets
+  at about 8% of hits kept and beats both classic methods above that: 64% at 13% kept,
+  against 55% for triplets at 11%.
+- **Where it doesn't, yet.** At the tight budgets a trigger needs (≤5% of hits), the
+  triplets keep more fast-track hits (left): 72% against 57%.
+- **Headroom.** With perfect per-hit positions (dashed), 84% of the fast-track hits would
+  be kept with only 5% of all hits. The flat part of that curve comes from locating the
+  interesting collision itself: the triplet estimate is within 0.5 mm in 12 of 15 events.
+  TrackML packs its collisions very densely (about 25 per mm), which makes this hard.
+- **Speed.** **221 ms per event end to end (4.8 events/s)** on a 2/7 slice of an A100
+  (MIG 2g.10gb), from hits in memory to per-hit results back on the host: 3× faster
+  than the first pipeline, with the same physics result
+  ([`docs/bench/trackml_speed.json`](docs/bench/trackml_speed.json)):
+
+  | Pipeline (per event, median) | Graph | Model | Total | GPU memory |
+  |---|---|---|---|---|
+  | graph in NumPy on the CPU, model in fp32 | 362 ms | 293 ms | 655 ms | 6.6 GB |
+  | graph built on the GPU (identical edges) | 23 ms | 293 ms | 316 ms | 6.6 GB |
+  | + attention blocks in fp16 | 23 ms | 197 ms | 221 ms | 3.4 GB |
+
+  In fp16 the predictions move by less than 0.05 mm for 99% of hits, and the share
+  within 0.5 mm of the truth is unchanged. The model is limited by memory traffic, not
+  arithmetic: halving the bytes moved gave most of its 1.5× speed-up. It is now 90% of
+  the time; fusing its gather/scatter steps (`torch.compile`, which needs Triton, not
+  available on SWAN) is the next lever.
+
+What it took to get here, in short:
+- Hits from tracks below the graph's pT threshold get no edge to their own track,
+  so their position can't be found. Lowering the threshold from 0.5 to 0.2 GeV doubled
+  the accuracy on slow tracks (21% → 41% within 0.5 mm), at 2.4× the edges.
+- The bigger graph and model no longer fit in the 10 GB GPU slice. Gradient checkpointing
+  halves the memory of a training step; training on four azimuth sectors per event cuts
+  it to a third.
+- A 4× bigger model (d = 64) gained 2–7 points in every pT bin.
+
+Training: 70 events, model chosen on 15 validation events, 40 epochs in ~55 min on
+the GPU slice.
 
 Built with Python, NumPy and PyTorch (CPU and CUDA), on CERN SWAN GPUs. Every result
 comes from a script in `scripts/`, with seeded, non-overlapping event samples and
@@ -183,6 +228,21 @@ python3 -m venv --system-site-packages .venv && .venv/bin/pip install --no-deps 
 # reference benchmark setup (search-by-triplet seeding, displaced decays, no pointing cut)
 .venv/bin/python scripts/scan.py --config configs/benchmark.yaml --n-events 200 --out-dir outputs/scan_benchmark
 ```
+TrackML (train and benchmark on a GPU; the SWAN notebook is `notebooks/trackml_train_swan.ipynb`):
+```bash
+# fetch events (see Data), then split them into train/val/test by the manifest
+python scripts/trackml_export.py --data <data dir>/trackml --out <data dir>/trackml_prepared \
+    --manifest configs/trackml_splits.json
+# train (fits a 10 GB GPU: gradient checkpointing is on by default, --sectors 4 for d = 64)
+python scripts/trackml_train.py --data <data dir>/trackml_prepared --out outputs/trackml_model_d64_e40 \
+    --epochs 40 --d 64 --sectors 4
+# compare with the classic methods on the test events, then time the forward pass
+python scripts/trackml_eval.py --data <data dir>/trackml --split test \
+    --checkpoint outputs/trackml_model_d64_e40/best.pt --device cuda \
+    --out-json docs/bench/trackml_eval.json --out-png docs/trackml_eval.png
+python scripts/trackml_bench.py --data <data dir>/trackml_prepared \
+    --checkpoint outputs/trackml_model_d64_e40/best.pt --out-json docs/bench/trackml_speed.json
+```
 Keep large samples on EOS (`/eos/user/...`), not AFS. `data/` and `outputs/` are git-ignored.
 
 Metrics follow these definitions:
@@ -229,6 +289,11 @@ seeds are therefore independent:
   headroom of pileup suppression measured with truth.
 - **M2b timing check (done):** untrained-model timing on CPU and GPU (`scripts/bench_filter.py`,
   `notebooks/bench_filter_swan.ipynb`); a GPU port of the classic seeder is still to do.
+- **TrackML model (first version done):** per-hit collision position on open TrackML data
+  at μ = 200, evaluated against classic hit selection on held-out events, with an inference
+  benchmark (graph building on the GPU and fp16 inference: 3× faster end to end). Next:
+  combine it with the triplets (rescue the hits they miss) and fuse the gather/scatter
+  kernels.
 - **M2 (next):** retune the reference seeder on the benchmark setup; then train a
   local-attention model that estimates each hit's collision (z₀, plus t₀ when the hit
   has a time), used by the seeder for pileup suppression before seeding. Compare it with
