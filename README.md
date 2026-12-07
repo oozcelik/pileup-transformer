@@ -62,6 +62,23 @@ Built with Python, NumPy and PyTorch (CPU and CUDA), on CERN SWAN GPUs. Every re
 comes from a script in `scripts/`, with seeded, non-overlapping event samples and
 68% intervals. Raw numbers are in `docs/bench/` and `configs/`.
 
+## Data
+- **Toy detector** (`src/pileup_tf/generator.py`): generated on the fly; every event is
+  reproduced exactly from its seed, so no data files are published.
+- **TrackML** (open simulation of an HL-LHC-style detector, μ = 200, no hit timing):
+  *TrackML Particle Tracking Challenge*, CERN/Kaggle, [doi:10.5281/zenodo.4730167](https://doi.org/10.5281/zenodo.4730167),
+  licence CC-BY-4.0. Not re-hosted here; fetch the events used with
+  ```bash
+  python scripts/fetch_trackml.py --archive train_1.zip --n-events 100 --out <data dir>
+  ```
+  The script reads single events out of the 16 GB archive with HTTP range requests.
+  Collision labels come from the particle IDs: bits 52–63 of `particle_id` identify the
+  collision (all decay and material-interaction particles carry their parent collision's
+  ID). Collision 1 is the hard scatter (ttbar): highest summed pT in 95% of events. Note
+  that TrackML packs its ~150 collisions into a z spread of only ~6 mm, far denser than
+  the ~50 mm expected at the HL-LHC, so separating collisions by position is harder than
+  in reality.
+
 ## History: first seeder (v1) and what it taught
 The sections below come from the first, simpler seeder (`seeding/classic.py`, code
 defaults). It seeded every triplet and cleaned up at the end, so it produced ~7 seeds
