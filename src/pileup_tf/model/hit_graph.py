@@ -1,0 +1,131 @@
+"""Per-hit collision-position model on a graph of candidate hit pairs (TrackML).
+
+Each hit is a node. Edges connect it to hits on other layers that could belong to
+the same track (pileup_tf.trackml.pair_edges: compatible bend for pT >= pt_min and
+pointing back to the beam region). Every edge carries the pair's geometry,
+including z0, the beam position the pair points to.
+
+A few rounds of attention over the edges let each hit work out which partners are
+genuine track-mates. The collision position is then read out as an attention-
+weighted average of the z0 of the hit's edges (plus a small learned correction):
+the model learns whom to trust rather than inventing a position. It also outputs
+an uncertainty and a noise score.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import torch
+from torch import nn
+
+from ..trackml import pair_edges
+
+N_LAYERS = 4
+HIT_FEATURES = 4 + N_LAYERS  # r, z, cos phi, sin phi, one-hot layer
+EDGE_FEATURES = 6  # z0, dphi, dr, dz, log pT estimate, skip-layer flag
+Z_SCALE = 10.0  # mm
+
+
+def build_graph(arrays: dict, pt_min: float = 0.5, z0_max: float = 25.0) -> dict[str, np.ndarray]:
+    """Node features, directed edges (both directions of every pair) and edge features
+    for one event, from the per-hit arrays of trackml.hit_arrays (numpy, float32)."""
+    r, z, phi = (arrays[k].astype(np.float64) for k in ("r", "z", "phi"))
+    layer = arrays["layer"].astype(np.int64)
+    i, o, z0, dphi, pt = pair_edges(r, z, phi, layer, N_LAYERS, pt_min, z0_max)
+    onehot = np.eye(N_LAYERS, dtype=np.float32)[layer]
+    nodes = np.column_stack([r / 100, z / 300, np.cos(phi), np.sin(phi)]).astype(np.float32)
+    nodes = np.hstack([nodes, onehot])
+    dr, dz = r[o] - r[i], z[o] - z[i]
+    skip = (layer[o] - layer[i] > 1).astype(np.float64)
+    logpt = np.log(np.clip(pt, 0.3, 50.0))
+    fwd = np.column_stack([z0 / Z_SCALE, dphi * 20, dr / 100, dz / 100, logpt / 2, skip])
+    bwd = fwd * np.array([1, -1, -1, -1, 1, 1])  # the same pair seen from the outer hit
+    return {
+        "nodes": nodes,
+        "src": np.concatenate([i, o]).astype(np.int64),
+        "dst": np.concatenate([o, i]).astype(np.int64),
+        "edges": np.vstack([fwd, bwd]).astype(np.float32),
+        "z0": np.concatenate([z0, z0]).astype(np.float32),
+    }
+
+
+def scatter_softmax(score: torch.Tensor, index: torch.Tensor, n: int) -> torch.Tensor:
+    """Softmax of score (E, H) over the edges sharing the same index (destination node)."""
+    idx = index[:, None].expand_as(score)
+    mx = torch.full((n, score.shape[1]), -torch.inf, device=score.device, dtype=score.dtype)
+    mx = mx.scatter_reduce(0, idx, score, reduce="amax", include_self=True)
+    ex = torch.exp(score - mx[index])
+    den = torch.zeros((n, score.shape[1]), device=score.device, dtype=score.dtype).index_add_(0, index, ex)
+    return ex / (den[index] + 1e-12)
+
+
+def mlp(d_in, d_out, d_hidden=None):
+    d_hidden = d_hidden or 2 * d_out
+    return nn.Sequential(nn.Linear(d_in, d_hidden), nn.GELU(), nn.Linear(d_hidden, d_out))
+
+
+class EdgeAttention(nn.Module):
+    """Each hit attends over its incoming edges; edges are updated from their two hits."""
+
+    def __init__(self, d: int, heads: int):
+        super().__init__()
+        self.h, self.dh = heads, d // heads
+        self.ln_n, self.ln_e = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.q, self.k, self.v = nn.Linear(d, d), nn.Linear(d, d), nn.Linear(d, d)
+        self.ek, self.ev = nn.Linear(d, d), nn.Linear(d, d)
+        self.out = nn.Linear(d, d)
+        self.node_mlp = mlp(d, d)
+        self.edge_mlp = mlp(3 * d, d)
+
+    def forward(self, h, e, src, dst):
+        n, n_e = h.shape[0], e.shape[0]
+        x, y = self.ln_n(h), self.ln_e(e)
+        q = self.q(x)[dst].view(n_e, self.h, self.dh)
+        k = (self.k(x)[src] + self.ek(y)).view(n_e, self.h, self.dh)
+        v = (self.v(x)[src] + self.ev(y)).view(n_e, self.h, self.dh)
+        a = scatter_softmax((q * k).sum(-1) / math.sqrt(self.dh), dst, n)
+        msg = (a[..., None] * v).reshape(n_e, -1)
+        h = h + self.out(torch.zeros_like(h).index_add_(0, dst, msg))
+        h = h + self.node_mlp(h)
+        e = e + self.edge_mlp(torch.cat([self.ln_n(h)[src], self.ln_n(h)[dst], y], dim=-1))
+        return h, e
+
+
+class HitCollisionModel(nn.Module):
+    def __init__(self, d: int = 32, blocks: int = 3, heads: int = 2):
+        super().__init__()
+        self.node_in = mlp(HIT_FEATURES, d)
+        self.edge_in = mlp(EDGE_FEATURES, d)
+        self.blocks = nn.ModuleList(EdgeAttention(d, heads) for _ in range(blocks))
+        self.readout = mlp(3 * d, 1)  # trust score of each edge for the z0 average
+        self.node_out = mlp(d, 3)  # z correction, log sigma, noise logit
+
+    def forward(self, nodes, edges, src, dst, z0):
+        """Returns mu (estimated collision z, mm), log_sigma and noise logit per hit."""
+        h, e = self.node_in(nodes), self.edge_in(edges)
+        for block in self.blocks:
+            h, e = block(h, e, src, dst)
+        n = h.shape[0]
+        trust = self.readout(torch.cat([h[src], h[dst], e], dim=-1))
+        w = scatter_softmax(trust, dst, n)[:, 0]
+        z_edges = torch.zeros(n, device=h.device, dtype=h.dtype).index_add_(0, dst, w * z0)
+        has_edge = torch.zeros(n, device=h.device, dtype=torch.bool)
+        has_edge[dst] = True
+        corr, log_sigma, noise = self.node_out(h).unbind(-1)
+        mu = torch.where(has_edge, z_edges, torch.zeros_like(z_edges)) + Z_SCALE * 0.1 * corr
+        return mu, log_sigma.clamp(-4.0, 4.0), noise
+
+
+def loss_fn(mu, log_sigma, noise_logit, z_true, is_noise):
+    """Gaussian negative log-likelihood of the collision z (hits with a target) plus
+    binary cross-entropy for noise."""
+    target = torch.isfinite(z_true) & ~is_noise
+    nll = 0.5 * ((z_true[target] - mu[target]) / torch.exp(log_sigma[target])) ** 2 + log_sigma[target]
+    bce = nn.functional.binary_cross_entropy_with_logits(noise_logit, is_noise.float())
+    return nll.mean() + bce, {"nll": float(nll.mean().detach()), "bce": float(bce.detach())}
+
+
+def to_torch(graph: dict, device) -> dict[str, torch.Tensor]:
+    return {k: torch.from_numpy(v).to(device) for k, v in graph.items()}

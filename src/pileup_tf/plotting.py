@@ -1,7 +1,7 @@
 """Shared matplotlib style for the project's figures."""
 
-# categorical slots 1-4 (validated light palette); markers give a second channel
-SERIES_STYLE = [("#2a78d6", "o"), ("#eb6834", "s"), ("#1baf7a", "^"), ("#eda100", "D")]
+# categorical slots 1-5 (validated light palette); markers give a second channel
+SERIES_STYLE = [("#2a78d6", "o"), ("#eb6834", "s"), ("#1baf7a", "^"), ("#eda100", "D"), ("#e87ba4", "v")]
 INK, INK_MUTED, GRID = "#1f1f1e", "#6b6a64", "#e4e3de"
 
 RC = {"font.size": 10, "axes.edgecolor": INK_MUTED, "axes.labelcolor": INK,

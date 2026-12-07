@@ -17,16 +17,8 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
-from pileup_tf.trackml import collision_id, hit_arrays, list_events, load_event
-
-
-def collision_z(data_dir, event):
-    p = pd.read_csv(Path(data_dir) / f"event{event}-particles.csv.gz")
-    c = collision_id(p.particle_id)
-    prim = (np.hypot(p.vx, p.vy) < 1.0).to_numpy()
-    return pd.Series(p.vz.to_numpy()[prim]).groupby(c[prim]).median()
+from pileup_tf.trackml import collision_z, hit_arrays, list_events, load_event
 
 
 def export(data_dir, events, path):

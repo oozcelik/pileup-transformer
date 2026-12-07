@@ -61,6 +61,17 @@ def load_event(data_dir, event: str) -> pd.DataFrame:
     return h
 
 
+def collision_z(data_dir, event: str) -> pd.Series:
+    """True z of every collision in an event (median z of its beam-line particles),
+    indexed by collision ID."""
+    d = Path(data_dir)
+    f = d / f"event{event}-particles.csv.gz"
+    p = pd.read_csv(f if f.exists() else d / f"event{event}-particles.csv")
+    c = collision_id(p.particle_id)
+    prim = (np.hypot(p.vx, p.vy) < 1.0).to_numpy()
+    return pd.Series(p.vz.to_numpy()[prim]).groupby(c[prim]).median()
+
+
 def hit_arrays(h: pd.DataFrame, collision_z: pd.Series, volume=BARREL_PIXEL_VOLUME,
                layers=BARREL_PIXEL_LAYERS) -> dict[str, np.ndarray]:
     """Per-hit model inputs and truth for one event (hits of the given volume and layers).
@@ -87,31 +98,43 @@ def layer_pairs(h: pd.DataFrame, pt_min: float = 0.5, z0_max: float = 50.0,
                 layers=BARREL_PIXEL_LAYERS, volume=BARREL_PIXEL_VOLUME, skip: bool = True):
     """Hit pairs on neighbouring barrel layers (and one-layer skips, for missing hits).
     Returns hit row indices (inner, outer), z0 at the beam and a rough pT estimate."""
-    sel = (h.volume_id == volume).to_numpy()
-    phi, r, z = h.phi.to_numpy(), h.r.to_numpy(), h.z.to_numpy()
-    by_layer = {L: np.flatnonzero(sel & (h.layer_id == L).to_numpy()) for L in layers}
-    combos = list(zip(layers[:-1], layers[1:])) + (list(zip(layers[:-2], layers[2:])) if skip else [])
+    in_volume = (h.volume_id == volume).to_numpy()
+    lid = h.layer_id.to_numpy()
+    layer = np.where(in_volume & np.isin(lid, layers), np.searchsorted(np.asarray(layers), lid), -1)
+    i, o, z0, dphi, pt_est = pair_edges(h.r.to_numpy(), h.z.to_numpy(), h.phi.to_numpy(), layer, len(layers),
+                                        pt_min, z0_max, skip)
+    return i, o, z0, pt_est
+
+
+def pair_edges(r, z, phi, layer, n_layers: int, pt_min: float = 0.5, z0_max: float = 50.0, skip: bool = True):
+    """Candidate hit pairs between layers k and k+1 (and k and k+2 if skip): close enough
+    in azimuth for pT >= pt_min in the field, and pointing to |z0| < z0_max on the beam.
+    layer: 0..n_layers-1 for hits to use, -1 to ignore.
+    Returns inner and outer hit indices, z0, signed azimuth difference (outer - inner)
+    and a rough pT estimate."""
+    by_layer = [np.flatnonzero(layer == k) for k in range(n_layers)]
+    combos = [(k, k + 1) for k in range(n_layers - 1)] + ([(k, k + 2) for k in range(n_layers - 2)] if skip else [])
+    r_curv = pt_min / (0.3 * B_FIELD) * 1e3  # radius of curvature at pt_min [mm]
     inner, outer = [], []
     for a, b in combos:
         ia, ib = by_layer[a], by_layer[b]
         if ia.size == 0 or ib.size == 0:
             continue
-        # azimuth bend between the radii for pT >= pt_min (radius of curvature R = pT / 0.3B)
-        r_curv = pt_min / (0.3 * B_FIELD) * 1e3  # mm
-        dphi = (np.median(r[ib]) - np.median(r[ia])) / (2 * r_curv) * 1.3
+        # azimuth bend between the two radii for pT >= pt_min, with a margin
+        window = (np.median(r[ib]) - np.median(r[ia])) / (2 * r_curv) * 1.3
         order = np.argsort(phi[ib])
         ext = np.concatenate([phi[ib][order] - 2 * np.pi, phi[ib][order], phi[ib][order] + 2 * np.pi])
         ext_idx = np.tile(ib[order], 3)
-        q, j = window_pairs(ext, phi[ia] - dphi, phi[ia] + dphi)
+        q, j = window_pairs(ext, phi[ia] - window, phi[ia] + window)
         inner.append(ia[q])
         outer.append(ext_idx[j])
     i, o = (np.concatenate(v) if v else np.empty(0, dtype=np.int64) for v in (inner, outer))
     z0 = z[i] - r[i] * (z[o] - z[i]) / (r[o] - r[i])
     keep = np.abs(z0) < z0_max
     i, o, z0 = i[keep], o[keep], z0[keep]
-    dphi = np.abs(np.angle(np.exp(1j * (phi[o] - phi[i]))))
-    pt_est = 0.3 * B_FIELD * (r[o] - r[i]) / (2 * np.maximum(dphi, 1e-6)) * 1e-3  # GeV
-    return i, o, z0, pt_est
+    dphi = np.angle(np.exp(1j * (phi[o] - phi[i])))
+    pt_est = 0.3 * B_FIELD * (r[o] - r[i]) / (2 * np.maximum(np.abs(dphi), 1e-6)) * 1e-3  # GeV
+    return i, o, z0, dphi, pt_est
 
 
 def layer_triplets(h: pd.DataFrame, pt_min: float = 0.5, dz0_max: float = 1.0, dphi_max: float = 0.01,
