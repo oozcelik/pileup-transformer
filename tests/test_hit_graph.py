@@ -5,8 +5,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from pileup_tf.model.hit_graph import (HitCollisionModel, build_graph, loss_fn, phi_sector,  # noqa: E402
-                                      scatter_softmax, to_torch)
+from pileup_tf.model.hit_graph import (HitCollisionModel, build_graph, build_graph_torch,  # noqa: E402
+                                      half_blocks, loss_fn, phi_sector, scatter_softmax, to_torch)
 
 
 def _two_tracks():
@@ -68,3 +68,20 @@ def test_loss_mask_ignores_margin_hits():
     noise = torch.zeros(4, dtype=torch.bool)
     _, masked = loss_fn(mu, ls, nz, z, noise, mask=torch.tensor([True, True, False, False]))
     assert masked["pos"] == 0.0
+
+
+def test_torch_graph_matches_numpy_graph():
+    arr = _two_tracks()
+    g, t = build_graph(arr), build_graph_torch(arr)
+    a = sorted(zip(g["src"].tolist(), g["dst"].tolist(), np.round(g["z0"], 4).tolist()))
+    b = sorted(zip(t["src"].tolist(), t["dst"].tolist(), np.round(t["z0"].numpy(), 4).tolist()))
+    assert a == b
+    np.testing.assert_allclose(t["nodes"].numpy(), g["nodes"], atol=1e-6)
+
+
+def test_half_blocks_keep_float32_output():
+    g = to_torch(build_graph(_two_tracks()), "cpu")
+    model = half_blocks(HitCollisionModel(d=8, blocks=1, heads=2).eval(), torch.bfloat16)
+    with torch.inference_mode():
+        mu, log_sigma, noise = model(g["nodes"], g["edges"], g["src"], g["dst"], g["z0"])
+    assert mu.dtype == torch.float32 and torch.isfinite(mu).all()

@@ -21,7 +21,7 @@ import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
-from ..trackml import pair_edges
+from ..trackml import B_FIELD, pair_edges
 
 N_LAYERS = 4
 HIT_FEATURES = 4 + N_LAYERS  # r, z, cos phi, sin phi, one-hot layer
@@ -50,6 +50,59 @@ def build_graph(arrays: dict, pt_min: float = 0.5, z0_max: float = 25.0) -> dict
         "edges": np.vstack([fwd, bwd]).astype(np.float32),
         "z0": np.concatenate([z0, z0]).astype(np.float32),
     }
+
+
+def pair_edges_torch(r, z, phi, layer, n_layers: int, pt_min: float = 0.5, z0_max: float = 50.0,
+                     skip: bool = True):
+    """trackml.pair_edges in torch, so the graph can be built on the GPU. Same pairs
+    (up to the order of hits with equal azimuth); r, z, phi in float64."""
+    two_pi = 2 * math.pi
+    by_layer = [torch.nonzero(layer == k).flatten() for k in range(n_layers)]
+    combos = [(k, k + 1) for k in range(n_layers - 1)] + ([(k, k + 2) for k in range(n_layers - 2)] if skip else [])
+    r_curv = pt_min / (0.3 * B_FIELD) * 1e3
+    inner, outer = [], []
+    for a, b in combos:
+        ia, ib = by_layer[a], by_layer[b]
+        if ia.numel() == 0 or ib.numel() == 0:
+            continue
+        window = (torch.quantile(r[ib], 0.5) - torch.quantile(r[ia], 0.5)) / (2 * r_curv) * 1.3
+        p, order = torch.sort(phi[ib])
+        ext = torch.cat([p - two_pi, p, p + two_pi])
+        ext_idx = ib[order].repeat(3)
+        start = torch.searchsorted(ext, phi[ia] - window, side="left")
+        count = (torch.searchsorted(ext, phi[ia] + window, side="right") - start).clamp(min=0)
+        q = torch.repeat_interleave(torch.arange(ia.numel(), device=r.device), count)
+        offset = torch.arange(q.numel(), device=r.device) - torch.repeat_interleave(torch.cumsum(count, 0) - count, count)
+        inner.append(ia[q])
+        outer.append(ext_idx[torch.repeat_interleave(start, count) + offset])
+    i = torch.cat(inner) if inner else torch.zeros(0, dtype=torch.int64, device=r.device)
+    o = torch.cat(outer) if outer else torch.zeros(0, dtype=torch.int64, device=r.device)
+    z0 = z[i] - r[i] * (z[o] - z[i]) / (r[o] - r[i])
+    keep = z0.abs() < z0_max
+    i, o, z0 = i[keep], o[keep], z0[keep]
+    d = phi[o] - phi[i]
+    dphi = torch.atan2(torch.sin(d), torch.cos(d))
+    pt_est = 0.3 * B_FIELD * (r[o] - r[i]) / (2 * dphi.abs().clamp(min=1e-6)) * 1e-3
+    return i, o, z0, dphi, pt_est
+
+
+def build_graph_torch(arrays: dict, pt_min: float = 0.5, z0_max: float = 25.0, device="cpu") -> dict:
+    """build_graph on a torch device (e.g. the GPU): same nodes, edges and features, as
+    torch tensors ready for the model. arrays: per-hit numpy arrays (r, z, phi, layer)."""
+    def t(k, dtype):
+        return torch.as_tensor(np.asarray(arrays[k]), device=device).to(dtype)
+
+    r, z, phi = t("r", torch.float64), t("z", torch.float64), t("phi", torch.float64)
+    layer = t("layer", torch.int64)
+    i, o, z0, dphi, pt = pair_edges_torch(r, z, phi, layer, N_LAYERS, pt_min, z0_max)
+    onehot = nn.functional.one_hot(layer, N_LAYERS).float()
+    nodes = torch.cat([torch.stack([r / 100, z / 300, torch.cos(phi), torch.sin(phi)], 1).float(), onehot], 1)
+    skip = (layer[o] - layer[i] > 1).double()
+    logpt = torch.log(pt.clamp(0.3, 50.0))
+    fwd = torch.stack([z0 / Z_SCALE, dphi * 20, (r[o] - r[i]) / 100, (z[o] - z[i]) / 100, logpt / 2, skip], 1)
+    bwd = fwd * torch.tensor([1.0, -1, -1, -1, 1, 1], dtype=fwd.dtype, device=fwd.device)
+    return {"nodes": nodes, "src": torch.cat([i, o]), "dst": torch.cat([o, i]),
+            "edges": torch.cat([fwd, bwd]).float(), "z0": torch.cat([z0, z0]).float()}
 
 
 def scatter_softmax(score: torch.Tensor, index: torch.Tensor, n: int) -> torch.Tensor:
@@ -86,7 +139,8 @@ class EdgeAttention(nn.Module):
         q = self.q(x)[dst].view(n_e, self.h, self.dh)
         k = (self.k(x)[src] + self.ek(y)).view(n_e, self.h, self.dh)
         v = (self.v(x)[src] + self.ev(y)).view(n_e, self.h, self.dh)
-        a = scatter_softmax((q * k).sum(-1) / math.sqrt(self.dh), dst, n)
+        # softmax in float32 also when the block runs in half precision
+        a = scatter_softmax(((q * k).sum(-1) / math.sqrt(self.dh)).float(), dst, n).to(v.dtype)
         msg = (a[..., None] * v).reshape(n_e, -1)
         h = h + self.out(torch.zeros_like(h).index_add_(0, dst, msg))
         h = h + self.node_mlp(h)
@@ -106,15 +160,21 @@ class HitCollisionModel(nn.Module):
         # activations. Halves the memory of a training step (~1 M edges at graph pT >= 0.2 GeV
         # needs ~6 GB without), for ~30% more compute. No effect on the results.
         self.grad_checkpoint = False
+        # Inference only: dtype of the attention blocks (e.g. torch.float16, with
+        # self.blocks converted by half_blocks). The z0 average stays in float32.
+        self.block_dtype = None
 
     def forward(self, nodes, edges, src, dst, z0):
         """Returns mu (estimated collision z, mm), log_sigma and noise logit per hit."""
         h, e = self.node_in(nodes), self.edge_in(edges)
+        if self.block_dtype is not None:
+            h, e = h.to(self.block_dtype), e.to(self.block_dtype)
         for block in self.blocks:
             if self.grad_checkpoint and self.training:
                 h, e = checkpoint(block, h, e, src, dst, use_reentrant=False)
             else:
                 h, e = block(h, e, src, dst)
+        h, e = h.float(), e.float()
         n = h.shape[0]
         trust = self.readout(torch.cat([h[src], h[dst], e], dim=-1))
         w = scatter_softmax(trust, dst, n)[:, 0]
@@ -124,6 +184,14 @@ class HitCollisionModel(nn.Module):
         corr, log_sigma, noise = self.node_out(h).unbind(-1)
         mu = torch.where(has_edge, z_edges, torch.zeros_like(z_edges)) + Z_SCALE * 0.1 * corr
         return mu, log_sigma.clamp(-4.0, 4.0), noise
+
+
+def half_blocks(model: HitCollisionModel, dtype=torch.float16) -> HitCollisionModel:
+    """For inference: run the attention blocks in half precision (half the memory traffic
+    of the edge tensors); input/output layers and the z0 average stay in float32."""
+    model.blocks.to(dtype)
+    model.block_dtype = dtype
+    return model
 
 
 def loss_fn(mu, log_sigma, noise_logit, z_true, is_noise, huber_mm: float = 0.5, mask=None):
