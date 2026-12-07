@@ -58,6 +58,25 @@ All numbers: benchmark setup (`configs/benchmark.yaml`), μ = 40, 50 evaluation 
 - **Not shown yet:** a trained model. Whether it reaches the green "model target" line,
   and at what cost, is the M2 question.
 
+### Open data: TrackML at μ = 200 (trigger use case)
+In a trigger, the goal is less work: keep the hits of the one interesting collision (here
+a top-quark pair, 2.3% of all hits) and drop the rest before tracking. The study uses the
+four innermost cylindrical sensor layers around the beam (the *barrel pixel layers*,
+radii 32–172 mm), where tracking usually starts.
+
+![Hard-scatter hits kept vs hits kept, TrackML](docs/trackml_baseline.png)
+
+- **Non-ML baselines** (100 events): straight-line *pairs* of hits keep 90% of the
+  interesting hits (particles above 1 GeV) only by keeping 60% of all hits. *Triplets*
+  are much cleaner, but never reach more than ~83% of the interesting hits. Both first
+  have to locate the interesting collision; they get it within 0.5 mm in only about 70%
+  of events.
+- **Headroom:** if each hit's collision position were known, 100% of the interesting
+  hits could be kept with only 3–8% of all hits (±0.05–0.5 mm). TrackML packs its
+  collisions very densely (about 25 per mm), which sets this floor.
+- **The model's job:** estimate each hit's collision position well enough to get from the
+  blue/orange curves towards the green line.
+
 Built with Python, NumPy and PyTorch (CPU and CUDA), on CERN SWAN GPUs. Every result
 comes from a script in `scripts/`, with seeded, non-overlapping event samples and
 68% intervals. Raw numbers are in `docs/bench/` and `configs/`.
