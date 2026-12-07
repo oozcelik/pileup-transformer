@@ -1,0 +1,110 @@
+{
+ "device": "NVIDIA A100-PCIE-40GB MIG 2g.10gb",
+ "torch": "2.11.0",
+ "args": {
+  "data": "/eos/user/o/oozcelik/pileup-transformer/data/trackml_prepared",
+  "split": "test",
+  "checkpoint": [
+   "outputs/trackml_model_pt0p5/best.pt",
+   "outputs/trackml_model/best.pt",
+   "outputs/trackml_model_d64/best.pt"
+  ],
+  "device": "auto",
+  "max_events": null,
+  "warmup": 5,
+  "repeats": 3,
+  "out_json": "docs/bench/trackml_speed.json"
+ },
+ "results": [
+  {
+   "checkpoint": "outputs/trackml_model_pt0p5/best.pt",
+   "d": 32,
+   "blocks": 3,
+   "heads": 2,
+   "n_params": 62432,
+   "graph_pt_min": 0.5,
+   "events": 15,
+   "repeats": 3,
+   "hits_per_event": 27418.0,
+   "edges_per_event": 521744.26666666666,
+   "graph_build_cpu": {
+    "median_ms": 160.3541790973395,
+    "p90_ms": 206.20436379685998,
+    "mean_ms": 164.6121876935164
+   },
+   "model": {
+    "median_ms": 80.35099506378174,
+    "p90_ms": 89.88740192726254,
+    "mean_ms": 76.65786823878686
+   },
+   "end_to_end": {
+    "median_ms": 85.37342003546655,
+    "p90_ms": 95.76032720506191,
+    "mean_ms": 82.20269453918769
+   },
+   "model_hits_per_s": 357667.1335888677,
+   "model_edges_per_s": 6806141.08706297,
+   "peak_gpu_memory_gb": 1.764995584
+  },
+  {
+   "checkpoint": "outputs/trackml_model/best.pt",
+   "d": 32,
+   "blocks": 3,
+   "heads": 2,
+   "n_params": 62432,
+   "graph_pt_min": 0.2,
+   "events": 15,
+   "repeats": 3,
+   "hits_per_event": 27418.0,
+   "edges_per_event": 1264766.9333333333,
+   "graph_build_cpu": {
+    "median_ms": 475.6774948909879,
+    "p90_ms": 538.257124600932,
+    "mean_ms": 442.8947811325391
+   },
+   "model": {
+    "median_ms": 188.42729995958507,
+    "p90_ms": 212.24083001725376,
+    "mean_ms": 179.4467732258555
+   },
+   "end_to_end": {
+    "median_ms": 193.24578996747732,
+    "p90_ms": 216.8302955571562,
+    "mean_ms": 185.38564718328416
+   },
+   "model_hits_per_s": 152791.8251586008,
+   "model_edges_per_s": 7048145.311264366,
+   "peak_gpu_memory_gb": 4.220663296
+  },
+  {
+   "checkpoint": "outputs/trackml_model_d64/best.pt",
+   "d": 64,
+   "blocks": 3,
+   "heads": 2,
+   "n_params": 243616,
+   "graph_pt_min": 0.2,
+   "events": 15,
+   "repeats": 3,
+   "hits_per_event": 27418.0,
+   "edges_per_event": 1264766.9333333333,
+   "graph_build_cpu": {
+    "median_ms": 340.1231160387397,
+    "p90_ms": 485.94265496358275,
+    "mean_ms": 357.6562197258075
+   },
+   "model": {
+    "median_ms": 293.1023358833045,
+    "p90_ms": 329.8776797018945,
+    "mean_ms": 277.68633532751767
+   },
+   "end_to_end": {
+    "median_ms": 297.0863610971719,
+    "p90_ms": 334.88585888408124,
+    "mean_ms": 281.8318777096768
+   },
+   "model_hits_per_s": 98737.30361150754,
+   "model_edges_per_s": 4554660.321479636,
+   "peak_gpu_memory_gb": 7.472667648
+  }
+ ]
+}
