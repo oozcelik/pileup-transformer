@@ -79,6 +79,8 @@ def main():
     ap.add_argument("--heads", type=int, default=2)
     ap.add_argument("--graph-pt-min", type=float, default=0.2,
                     help="join hits whose bend fits pT >= this (GeV); lower finds low-pT tracks, costs edges")
+    ap.add_argument("--grad-checkpoint", action=argparse.BooleanOptionalAction, default=True,
+                    help="recompute activations in the backward pass: half the GPU memory, ~30%% slower")
     ap.add_argument("--max-train-events", type=int)
     ap.add_argument("--max-val-events", type=int)
     ap.add_argument("--device", default="auto")
@@ -102,6 +104,7 @@ def main():
           f"(pT >= {args.graph_pt_min:g} GeV, {n_edges / 1e6:.2f} M edges/event), device {device}", flush=True)
 
     model = HitCollisionModel(args.d, args.blocks, args.heads).to(device)
+    model.grad_checkpoint = args.grad_checkpoint
     n_params = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.epochs * len(train))

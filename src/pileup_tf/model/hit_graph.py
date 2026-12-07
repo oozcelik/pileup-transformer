@@ -19,6 +19,7 @@ import math
 import numpy as np
 import torch
 from torch import nn
+from torch.utils.checkpoint import checkpoint
 
 from ..trackml import pair_edges
 
@@ -101,12 +102,19 @@ class HitCollisionModel(nn.Module):
         self.blocks = nn.ModuleList(EdgeAttention(d, heads) for _ in range(blocks))
         self.readout = mlp(3 * d, 1)  # trust score of each edge for the z0 average
         self.node_out = mlp(d, 3)  # z correction, log sigma, noise logit
+        # Training only: recompute each block in the backward pass instead of storing its
+        # activations. Halves the memory of a training step (~1 M edges at graph pT >= 0.2 GeV
+        # needs ~6 GB without), for ~30% more compute. No effect on the results.
+        self.grad_checkpoint = False
 
     def forward(self, nodes, edges, src, dst, z0):
         """Returns mu (estimated collision z, mm), log_sigma and noise logit per hit."""
         h, e = self.node_in(nodes), self.edge_in(edges)
         for block in self.blocks:
-            h, e = block(h, e, src, dst)
+            if self.grad_checkpoint and self.training:
+                h, e = checkpoint(block, h, e, src, dst, use_reentrant=False)
+            else:
+                h, e = block(h, e, src, dst)
         n = h.shape[0]
         trust = self.readout(torch.cat([h[src], h[dst], e], dim=-1))
         w = scatter_softmax(trust, dst, n)[:, 0]
