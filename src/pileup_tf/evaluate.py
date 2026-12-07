@@ -2,12 +2,30 @@
 
 from __future__ import annotations
 
+import copy
+
 import pandas as pd
 
 from .config import Config
+from .generator import smear_time
 from .metrics import Counts, summarize
 from .seeding.classic import find_tracks
 from .timing import Stopwatch
+
+
+def series_label(sigma_t: float | None) -> str:
+    return "no time cut" if sigma_t is None else f"time cut, σt = {sigma_t * 1e3:.0f} ps"
+
+
+def timing_variants(tables: dict[str, pd.DataFrame], cfg: Config, sigma_ts, seed: int):
+    """Yield (sigma_t, use_time, tables, cfg): first without time cut, then the
+    same events re-smeared for each time resolution. sigma_t is None for the
+    variant without time cut."""
+    yield None, False, tables, cfg
+    for sigma_t in sigma_ts:
+        c = copy.deepcopy(cfg)
+        c.response.sigma_t = sigma_t
+        yield sigma_t, True, {**tables, "hits": smear_time(tables["hits"], sigma_t, seed)}, c
 
 
 def run_classic(tables: dict[str, pd.DataFrame], cfg: Config, use_time: bool) -> dict:

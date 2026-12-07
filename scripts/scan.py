@@ -17,30 +17,39 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from pileup_tf.config import load_config  # noqa: E402
-from pileup_tf.evaluate import run_classic  # noqa: E402
-from pileup_tf.generator import generate_events, smear_time  # noqa: E402
+import yaml  # noqa: E402
+
+from pileup_tf.config import Seeding, load_config  # noqa: E402
+from pileup_tf.evaluate import run_classic, series_label, timing_variants  # noqa: E402
+from pileup_tf.generator import generate_events  # noqa: E402
 
 # categorical slots 1-4 (validated light palette); markers give a second channel
 SERIES_STYLE = [("#2a78d6", "o"), ("#eb6834", "s"), ("#1baf7a", "^"), ("#eda100", "D")]
 INK, INK_MUTED, GRID = "#1f1f1e", "#6b6a64", "#e4e3de"
 
 
-def run_scan(cfg, mus, sigma_ts, n_events, seed):
+def tuned_seeding(tuned, mu, sigma_t):
+    """Frozen seeding cuts for (mu, sigma_t) from a tune_classic.py output."""
+    for e in tuned["settings"]:
+        same_t = (e["sigma_t"] is None and sigma_t is None) or (
+            e["sigma_t"] is not None and sigma_t is not None and abs(e["sigma_t"] - sigma_t) < 1e-9)
+        if abs(e["mu"] - mu) < 1e-9 and same_t:
+            return Seeding(**e["seeding"])
+    raise KeyError(f"no tuned seeding for mu={mu}, sigma_t={sigma_t}; rerun tune_classic.py with these values")
+
+
+def run_scan(cfg, mus, sigma_ts, n_events, seed, tuned=None):
     rows = []
     for mu in mus:
         cfg_mu = copy.deepcopy(cfg)
         cfg_mu.physics.mu = mu
         tables = generate_events(cfg_mu, n_events, seed)
-        settings = [(None, False)] + [(s, True) for s in sigma_ts]
-        for sigma_t, use_time in settings:
-            c = copy.deepcopy(cfg_mu)
-            t = dict(tables)
-            if sigma_t is not None:
-                c.response.sigma_t = sigma_t
-                t["hits"] = smear_time(tables["hits"], sigma_t, seed)
+        for sigma_t, use_time, t, c in timing_variants(tables, cfg_mu, sigma_ts, seed):
+            if tuned is not None:
+                c = copy.deepcopy(c)
+                c.seeding = tuned_seeding(tuned, mu, sigma_t)
             s = run_classic(t, c, use_time)
-            label = "no time cut" if not use_time else f"time cut, σt = {sigma_t * 1e3:.0f} ps"
+            label = series_label(sigma_t)
             rows.append({"mu": mu, "series": label, "sigma_t": sigma_t, **s})
             print(f"mu={mu:>4g}  {label:<24} eff={s['efficiency']['value']:.4f} "
                   f"ghost={s['ghost_rate']['value']:.4f} triplets/ev={s['triplets_per_event']:.0f} "
@@ -106,14 +115,17 @@ def main():
     ap.add_argument("--sigma-ts", type=float, nargs="+", default=[0.020, 0.040, 0.080], help="ns")
     ap.add_argument("--n-events", type=int, default=200)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--tuned", help="frozen per-mu seeding cuts from tune_classic.py")
     ap.add_argument("--out-dir", default="outputs/scan")
     args = ap.parse_args()
 
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     cfg = load_config(args.config)
-    rows = run_scan(cfg, args.mus, args.sigma_ts, args.n_events, args.seed)
-    (out / "results.json").write_text(json.dumps({"config": cfg.to_dict(), "rows": rows}, indent=2))
+    tuned = yaml.safe_load(Path(args.tuned).read_text()) if args.tuned else None
+    rows = run_scan(cfg, args.mus, args.sigma_ts, args.n_events, args.seed, tuned)
+    (out / "results.json").write_text(json.dumps(
+        {"config": cfg.to_dict(), "tuned": args.tuned, "seed": args.seed, "rows": rows}, indent=2))
     write_table(rows, out / "results.csv")
     plot(rows, out / "scan.png")
     print(f"-> {out}/results.json, results.csv, scan.png, scan.pdf")
