@@ -1,0 +1,11 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+# generated events and scan outputs; reference plots live in docs/ under other names
+data/
+outputs/
+*.npz
+results.*
+scan.png
+scan.pdf

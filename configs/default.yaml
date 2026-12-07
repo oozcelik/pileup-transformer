@@ -1,0 +1,18 @@
+# Overrides for the reference setup in src/pileup_tf/config.py.
+# Only list what you change; everything else keeps its default.
+# Units: mm, ns, GeV.
+
+physics:
+  mu: 5.0             # mean collisions per crossing (Run 3 ~ 5, Upgrade II ~ 40)
+  sigma_z_lumi: 45.0  # luminous region length
+  sigma_t_lumi: 0.18  # luminous region time spread
+
+response:
+  sigma_t: 0.040      # per-hit time resolution; <= 0 disables timing
+  efficiency: 0.98
+  noise_per_plane_vertex: 5.0
+
+seeding:
+  tol_xy: 0.4
+  time_cut_nsigma: 3.0
+  min_hits: 3
