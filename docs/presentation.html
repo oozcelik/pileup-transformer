@@ -121,6 +121,10 @@ section.cover { padding: 128px; justify-content: space-between; }
 .card, .step, .bar-row { animation: rise 500ms ease-out both; animation-delay: calc(var(--i, 0) * 120ms); }
 
 section { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+/* static version: no entry animation; centre each slide's body below its title */
+.card, .step, .bar-row { animation: none !important; }
+section:not(.cover) > .head + * { margin-top: auto; }
+section:not(.cover)::after { content: ""; margin-top: auto; }
 .arrow-txt { font-size: 48px; text-align: center; }
 aside { display: none; }
 body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom: 0; background: #FFF8D6; color: #222; font-size: 22px; line-height: 1.4; padding: 16px 128px; }

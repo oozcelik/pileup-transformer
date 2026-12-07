@@ -12,7 +12,8 @@ methods when a moderate share of hits may be kept, not yet at the tightest budge
 On the toy detector the model is not trained yet.
 
 Short versions: [study summary](docs/trackml_summary.md) ·
-[slides](docs/presentation.html) (download and open in a browser; ← → to move, N for notes).
+[slides (PDF)](docs/presentation.pdf), also as [HTML with speaker notes](docs/presentation.html)
+(download and open in a browser; ← → to move, N for notes).
 
 ## How it works (no physics needed)
 ![Explainer: many collisions, hits, search window, collision tagging](docs/explainer.png)
