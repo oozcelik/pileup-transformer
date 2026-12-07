@@ -11,6 +11,7 @@ from .config import Config
 from .generator import smear_time
 from .metrics import Counts, count_fake_triplets, summarize, true_triplet_mask
 from .seeding.classic import find_tracks
+from .seeding.sbt import find_tracks_sbt
 from .timing import Stopwatch
 
 
@@ -80,8 +81,9 @@ def run_classic(tables: dict[str, pd.DataFrame], cfg: Config, use_time: bool, ma
         v = vertices.get(event_id, tables["vertices"].iloc[:0])
         triplet_filter = make_filter(cols) if make_filter is not None else None
         hit_vertex = make_hit_vertex(event_id, cols, p, v) if make_hit_vertex is not None else None
+        find = find_tracks_sbt if cfg.seeding.algorithm == "sbt" else find_tracks
         with sw:
-            res = find_tracks(cols["x"], cols["y"], cols["z"], cols["t"], cols["plane"],
+            res = find(cols["x"], cols["y"], cols["z"], cols["t"], cols["plane"],
                               cfg.geometry.vertex.z, cfg.seeding, cfg.response.sigma_t, use_time,
                               triplet_filter, hit_vertex)
         counts.add_event(res.tracks, cols["particle_id"], p["particle_id"].to_numpy(),

@@ -106,3 +106,26 @@ def test_perfect_hit_vertex_suppresses_pileup_before_seeding():
     assert vtx["fake_triplet_fraction"]["value"] < 0.05
     assert vtx["efficiency"]["value"] >= plain["efficiency"]["value"]
     assert vtx["ghost_rate"]["value"] < plain["ghost_rate"]["value"]
+
+
+def test_sbt_single_straight_track():
+    from pileup_tf.seeding.sbt import find_tracks_sbt
+
+    plane_z = np.array(Config().geometry.vertex.z)
+    x, y = 0.05 * plane_z, -0.03 * plane_z
+    res = find_tracks_sbt(x, y, plane_z, np.zeros_like(x), np.arange(plane_z.size), plane_z, Seeding())
+    assert len(res.tracks) == 1
+    np.testing.assert_array_equal(res.tracks[0], np.arange(plane_z.size))
+
+
+def test_sbt_matches_v1_efficiency_with_far_fewer_seeds():
+    """Search-by-triplet extends tracks before seeding and seeds only from unused
+    hits, so it makes about one seed per track instead of v1's ~7, at the same
+    efficiency."""
+    cfg, t = _high_pileup_sample()
+    v1 = run_classic(t, cfg, use_time=False)
+    cfg.seeding.algorithm = "sbt"
+    sbt = run_classic(t, cfg, use_time=False)
+    assert sbt["efficiency"]["value"] > v1["efficiency"]["value"] - 0.005
+    assert sbt["triplets_kept_per_event"] < 1.3 * sbt["tracks_per_event"]
+    assert v1["triplets_kept_per_event"] > 4 * sbt["triplets_kept_per_event"]

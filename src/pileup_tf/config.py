@@ -64,6 +64,7 @@ class Response:
 
 @dataclass
 class Seeding:
+    algorithm: str = "v1"  # "v1": seed everything, clean up at the end; "sbt": search-by-triplet style
     dphi_max: float = 0.03  # doublet window in azimuth
     r_slope_min: float = 0.005  # dr/dz window for doublets
     r_slope_max: float = 0.40
@@ -72,7 +73,8 @@ class Seeding:
     time_cut_nsigma: float = 3.0  # used only when time cuts are switched on
     max_miss: int = 1  # consecutive planes without a hit before following stops
     min_hits: int = 3
-    max_shared_frac: float = 0.3  # clean-up: reject candidates sharing more hits than this
+    max_shared_frac: float = 0.3  # v1 clean-up: reject candidates sharing more hits than this
+    max_scatter_3hits: float = 0.02  # sbt: three-hit tracks kept only below this seed scatter [mm^2]
     # used only when a per-hit collision estimate (z0, t0) is given (pileup suppression)
     vertex_dz_max: float = 3.0
     vertex_dt_max: float = 0.06
