@@ -26,9 +26,19 @@ and evaluated on 200 separate events per μ.
 - Timing cuts ghosts by about 4×, but saves little time once the windows are tuned.
 - Most accepted triplets are **genuine but redundant**: about 7 per reconstructed track.
   A pure real-vs-fake triplet filter therefore has at most ~7% to remove here.
-  M2 has to aim elsewhere: higher efficiency at the same cost (looser windows
-  make many more fakes), removing the redundancy (one seed per track), or harder
-  detector setups.
+- **Perfect-filter upper bound** (truth-based filter between triplets and following, μ = 40):
+  - Looser windows recover low-momentum tracks (p < 2 GeV efficiency: 95% → 99%).
+    For the classic method alone, though, the extra fakes win the clean-up:
+    overall efficiency stalls, then collapses (95% at 0.8 mm, 89% at 1.5 mm).
+  - With the perfect filter, the best point improves only slightly
+    (98.93% → 99.29% ± 0.09%, ghosts 0.66% → 0.25%). It also stays near that
+    best point as windows open, at about 100 ms/event, while classic grows to 1.5 s.
+  - A harder setup (40 µm hits, 10× noise, 95% hit efficiency) shows the same:
+    96.4% → 96.8%.
+  - The remaining loss is in track following and multiple scattering at low p,
+    not in seeding.
+  - **M2 goal:** match classic efficiency, per momentum bin, with fewer ghosts and
+    stable time as the windows open. A large efficiency gain is not expected.
 
 ## Toy detector (units: mm, ns, GeV)
 - **Vertex region:** 12 pixel planes at z = 200 to 750 mm, field-free, σxy = 12 µm.

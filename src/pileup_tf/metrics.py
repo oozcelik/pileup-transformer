@@ -29,6 +29,16 @@ def match_tracks(tracks: list[np.ndarray], hit_pid: np.ndarray, min_frac: float 
     return out
 
 
+def true_triplet_mask(triplets: np.ndarray, hit_pid: np.ndarray) -> np.ndarray:
+    """True for triplets (n, 3) whose three hits come from the same particle."""
+    pid = hit_pid[triplets]
+    return (pid[:, 0] >= 0) & (pid[:, 0] == pid[:, 1]) & (pid[:, 1] == pid[:, 2])
+
+
+def count_fake_triplets(triplets: np.ndarray, hit_pid: np.ndarray) -> int:
+    return int((~true_triplet_mask(triplets, hit_pid)).sum())
+
+
 @dataclass
 class Counts:
     events: int = 0
@@ -42,6 +52,8 @@ class Counts:
     doublets: int = 0
     doublets_kept: int = 0
     triplets: int = 0
+    triplets_fake: int = 0
+    triplets_kept: int = 0
     candidates: int = 0
     seconds: list[float] = field(default_factory=list)
 
@@ -92,6 +104,8 @@ def summarize(c: Counts) -> dict:
         "doublets_per_event": c.doublets / n_ev,
         "doublets_kept_per_event": c.doublets_kept / n_ev,
         "triplets_per_event": c.triplets / n_ev,
+        "fake_triplet_fraction": rate(c.triplets_fake, c.triplets),
+        "triplets_kept_per_event": c.triplets_kept / n_ev,
         "candidates_per_event": c.candidates / n_ev,
         "ms_per_event": {"value": ms, "err": ms_err},
     }

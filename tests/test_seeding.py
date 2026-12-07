@@ -74,3 +74,18 @@ def test_time_cut_rejects_fake_triplets():
     true_on, fake_on = _true_and_fake_triplets(cfg, t, use_time=True)
     assert fake_on < 0.4 * fake_off
     assert true_on > 0.99 * true_off
+
+
+def test_oracle_filter_passes_only_true_triplets():
+    """The truth filter is the upper bound for a learned filter: it must keep
+    exactly the single-particle triplets and never lose efficiency."""
+    from pileup_tf.evaluate import oracle_filter
+
+    cfg, t = _high_pileup_sample()
+    cfg.seeding.tol_xy, cfg.seeding.dphi_max = 0.4, 0.02  # loose: many fakes
+    plain = run_classic(t, cfg, use_time=False)
+    oracle = run_classic(t, cfg, use_time=False, make_filter=oracle_filter)
+    n_true = plain["triplets_per_event"] * (1 - plain["fake_triplet_fraction"]["value"])
+    assert abs(oracle["triplets_kept_per_event"] - n_true) < 1e-6
+    assert oracle["efficiency"]["value"] >= plain["efficiency"]["value"] - 0.002
+    assert oracle["ghost_rate"]["value"] < plain["ghost_rate"]["value"]

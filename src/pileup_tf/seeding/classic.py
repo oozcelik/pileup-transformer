@@ -30,9 +30,10 @@ class SeedingResult:
     tracks: list[np.ndarray]  # hit indices into the input arrays, ordered by plane
     n_doublets: int  # doublets tried (before cuts): the combinatorics proxy
     n_doublets_kept: int  # doublets passing pointing (and time) cuts
-    n_triplets: int  # triplets accepted
+    n_triplets: int  # triplets passing the geometric (and time) windows
     n_candidates: int  # followed candidates before clean-up
-    triplets: np.ndarray  # (n_triplets, 3) accepted triplets as hit indices
+    triplets: np.ndarray  # (n_triplets, 3) those triplets as hit indices, before any filter
+    n_triplets_kept: int  # triplets passed on to following (after triplet_filter)
 
 
 def window_pairs(sorted_vals: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -66,9 +67,12 @@ def _closest_per_query(query, cand, d2):
 
 
 def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
-                use_time: bool = False) -> SeedingResult:
+                use_time: bool = False, triplet_filter=None) -> SeedingResult:
     """x, y, z, t, plane: arrays over the hits of one event in the vertex region,
-    with plane in [0, len(plane_z))."""
+    with plane in [0, len(plane_z)).
+
+    triplet_filter: optional callable (n, 3) hit-index array -> boolean keep mask,
+    applied between triplet finding and following (e.g. a learned scorer)."""
     plane_z = np.asarray(plane_z, dtype=float)
     n_planes = plane_z.size
     use_time = use_time and sigma_t > 0 and bool(np.all(np.isfinite(t)))
@@ -111,10 +115,13 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
         seeds.append((a[q], b[q], c, np.full(q.size, i), (x[c] - xp[q]) ** 2 + dy[ok] ** 2))
 
     h1, h2, h3, first, resid = (np.concatenate(s) for s in zip(*seeds))
-    n_triplets = nc = h1.size
     triplets = np.stack([h1, h2, h3], axis=1)
+    if triplet_filter is not None:
+        keep = np.asarray(triplet_filter(triplets), dtype=bool)
+        h1, h2, h3, first, resid = h1[keep], h2[keep], h3[keep], first[keep], resid[keep]
+    nc = h1.size
     if nc == 0:
-        return SeedingResult([], n_doublets, n_doublets_kept, 0, 0, triplets)
+        return SeedingResult([], n_doublets, n_doublets_kept, len(triplets), 0, triplets, 0)
 
     # --- forward following -----------------------------------------------
     cand = np.full((nc, n_planes), -1, dtype=np.int64)
@@ -167,4 +174,4 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
             continue
         used[h] = True
         tracks.append(h)
-    return SeedingResult(tracks, n_doublets, n_doublets_kept, n_triplets, nc, triplets)
+    return SeedingResult(tracks, n_doublets, n_doublets_kept, len(triplets), nc, triplets, nc)
