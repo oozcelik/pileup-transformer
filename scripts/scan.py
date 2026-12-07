@@ -57,21 +57,24 @@ def run_scan(cfg, mus, sigma_ts, n_events, seed, tuned=None):
 def write_table(rows, path):
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["mu", "series", "efficiency", "eff_lo", "eff_hi", "ghost_rate", "ghost_lo", "ghost_hi",
-                    "clone_rate", "doublets_kept_per_event", "triplets_per_event", "ms_per_event", "ms_err"])
+        w.writerow(["mu", "series", "efficiency", "eff_lo", "eff_hi", "efficiency_displaced", "eff_displaced_lo",
+                    "eff_displaced_hi", "ghost_rate", "ghost_lo", "ghost_hi", "clone_rate",
+                    "doublets_kept_per_event", "triplets_per_event", "ms_per_event", "ms_err"])
         for r in rows:
-            e, g = r["efficiency"], r["ghost_rate"]
-            w.writerow([r["mu"], r["series"], e["value"], e["lo"], e["hi"], g["value"], g["lo"], g["hi"],
-                        r["clone_rate"]["value"], r["doublets_kept_per_event"], r["triplets_per_event"],
-                        r["ms_per_event"]["value"], r["ms_per_event"]["err"]])
+            e, g, d = r["efficiency"], r["ghost_rate"], r["efficiency_displaced"]
+            w.writerow([r["mu"], r["series"], e["value"], e["lo"], e["hi"], d["value"], d["lo"], d["hi"],
+                        g["value"], g["lo"], g["hi"], r["clone_rate"]["value"], r["doublets_kept_per_event"],
+                        r["triplets_per_event"], r["ms_per_event"]["value"], r["ms_per_event"]["err"]])
 
 
 def plot(rows, path):
     series = list(dict.fromkeys(r["series"] for r in rows))
+    has_displaced = any(r.get("efficiency_displaced", {}).get("n", 0) for r in rows)
     panels = [
         ("efficiency", "Efficiency (reconstructible)", False),
         ("ghost_rate", "Ghost rate", False),
-        ("doublets_kept_per_event", "Doublets passing cuts / event", True),
+        ("efficiency_displaced", "Efficiency, displaced tracks", False) if has_displaced
+        else ("doublets_kept_per_event", "Doublets passing cuts / event", True),
         ("ms_per_event", "Seeding time / event [ms]", True),
     ]
     plt.rcParams.update(RC)
@@ -82,7 +85,7 @@ def plot(rows, path):
             sel = [r for r in rows if r["series"] == name]
             mu = [r["mu"] for r in sel]
             v = [r[key]["value"] if isinstance(r[key], dict) else r[key] for r in sel]
-            if key in ("efficiency", "ghost_rate"):
+            if key in ("efficiency", "ghost_rate", "efficiency_displaced"):
                 yerr = [[x - r[key]["lo"] for x, r in zip(v, sel)], [r[key]["hi"] - x for x, r in zip(v, sel)]]
             elif key == "ms_per_event":
                 yerr = [r[key]["err"] for r in sel]

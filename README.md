@@ -1,40 +1,61 @@
 # pileup-transformer
 
-A small attention model that filters track-seed candidates in a particle detector,
-measured on CPU and GPU. It is built on a fully public toy detector and uses no
+A small transformer that tells, for every sensor hit in a particle detector, which
+collision it came from, so that track reconstruction stays clean when dozens of
+collisions happen at once. Built on a fully public toy detector; no
 experiment-internal code or data.
 
-At the LHC, each bunch crossing contains many simultaneous proton–proton collisions
-(*pileup*, μ). Track reconstruction starts with *seeding*: forming candidate
-segments from hits on three consecutive detector planes. As μ grows, the number of
-candidate combinations explodes, and so does the processing time per event. This
-project asks whether a learned filter can remove fake candidates early, cheaply
-enough to pay for its own run time, at μ = 40 (the High-Luminosity LHC regime).
+**Status: work in progress.** Toy detector, LHCb-style baseline and headroom studies
+are done. The model is not trained yet.
 
-**Status: work in progress.** Toy detector, baselines and headroom studies are done.
-The model is not trained yet. All numbers below are from the benchmark setup
-(`configs/benchmark.yaml`) at μ = 40, from 10-event probes; full scans are next.
+## How it works (no physics needed)
+![Explainer: many collisions, hits, search window, collision tagging](docs/explainer.png)
+
+At the Large Hadron Collider, each time the beams cross, about 40 proton–proton
+collisions happen at once (*pileup*). Their particles fly through thin sensor planes,
+and each crossing leaves a *hit*, a dot with a position and nothing else. Software has to
+join the dots into particle paths (*tracks*), millions of times per second.
+
+It does so step by step: two hits on neighbouring planes define a straight line, and the
+next hit is searched for inside a small *search window* around where the line predicts it.
+The window size is a trade-off. Too narrow, and particles that get nudged by the detector
+material are lost. Too wide, and hits from *other* collisions get picked up, creating fake
+tracks (*ghosts*). This project trains a small transformer to estimate, for each hit, which
+collision it belongs to, so the window can be wide without the wrong hits getting in.
+Detectors can do something similar with picosecond timing sensors; the question here is
+how much of that benefit software alone can recover.
 
 ## Results so far
+All numbers: benchmark setup (`configs/benchmark.yaml`), μ = 40, 50 evaluation events,
+68% intervals.
+
+![Efficiency, displaced-track efficiency and ghost rate vs search-window size](docs/operating_curve_mu40.png)
+
 - **A realistic classic baseline.** The reference seeder follows the published
-  *Search by Triplet* algorithm used for the LHCb vertex detector (written from the
-  paper, `seeding/sbt.py`). It makes about one seed per track and takes **13–17 ms per
-  event** on one CPU core at μ = 40. My first, simpler seeder took 74–106 ms for the
-  same events; earlier timing claims based on it are superseded.
-- **Where the losses are.** Efficiency is about 97–98%, limited by low-momentum and
-  displaced tracks (from K_S-like decays), which scatter in the detector material.
-  Opening the search windows recovers them (displaced-track efficiency 34% → 71%),
-  but **ghost tracks double** (0.15% → 0.32%), mostly from hits of different collisions.
-- **What collision information buys (headroom, measured with truth).** Giving the
-  seeder each hit's collision cuts ghosts about **10×** (0.32% → 0.03%) at the wide
-  windows, with +0.15% efficiency and no change in time. A 20 ps hit-time cut gets
-  most of this (0.05%). So does a per-hit collision-position estimate **without any
-  timing** (0.08%). The latter is the target for the learned model: recover what
-  picosecond timing detectors give, without the timing hardware.
+  *Search by Triplet* algorithm used for the LHCb vertex detector (written from the paper,
+  `seeding/sbt.py`). It makes about one seed per track and takes **14–35 ms per event** on
+  one CPU core, depending on the window size. (My first, simpler seeder was 5–7× slower;
+  its results are kept below as history.)
+- **Wide windows find more particles.** Opening the window from 0.16 mm to 1.0 mm raises
+  the efficiency for displaced tracks (from K_S-like decays) from 40% to 90%.
+- **Without collision information, wide windows backfire.** Ghosts grow from 0.16% to
+  0.67%, and overall efficiency peaks at 98.27%, then falls, because hits from other
+  collisions are picked up by the wrong tracks.
+- **With collision information they don't.** At the widest window, overall efficiency reaches
+  98.6–98.7% and ghosts stay at 0.01–0.14%, depending on the source:
+
+  | Collision information at 1.0 mm windows | Efficiency | Ghosts | ms/event |
+  |---|---|---|---|
+  | none | 98.15% | 0.67% | 35 |
+  | 20 ps hit-time sensors | 98.60% | 0.08% | 24 |
+  | z₀ estimate ±5 mm, no timing (**model target**) | 98.56% | 0.14% | 24 |
+  | perfect (truth) | 98.70% | 0.01% | 22 |
+
+  The model target is truth smeared by 5 mm, a stand-in for what the transformer has to learn.
 - **Model cost (timing check, untrained).** A 20k-parameter local-attention model costs
-  2.5 ms/event on a GPU (a ~2/7 slice of an A100), copies included, i.e. ~15–20% of
-  the seeding time. On one CPU core it costs ~110 ms, too slow against a 15 ms baseline.
-- **Not shown yet:** a trained model. Whether it reaches the "no timing" line above,
+  2.5 ms/event on a GPU (a ~2/7 slice of an A100), copies included. On one CPU core it
+  costs ~110 ms, too slow against a 15–35 ms baseline.
+- **Not shown yet:** a trained model. Whether it reaches the green "model target" line,
   and at what cost, is the M2 question.
 
 Built with Python, NumPy and PyTorch (CPU and CUDA), on CERN SWAN GPUs. Every result
