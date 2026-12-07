@@ -11,6 +11,9 @@ are done. A first model is trained and evaluated on open TrackML data at μ = 20
 methods when a moderate share of hits may be kept, not yet at the tightest budgets.
 On the toy detector the model is not trained yet.
 
+Short versions: [study summary](docs/trackml_summary.md) ·
+[slides](docs/presentation.html) (download and open in a browser; ← → to move, N for notes).
+
 ## How it works (no physics needed)
 ![Explainer: many collisions, hits, search window, collision tagging](docs/explainer.png)
 

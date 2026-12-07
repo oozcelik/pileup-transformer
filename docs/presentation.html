@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Learned pileup suppression on GPUs</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+* { margin: 0; }
+html, body { background: #0B1222; }
+body { counter-reset: page; }
+.stage { width: 1920px; }
+:root {
+  --dark: #14213D;
+  --light: #FBFBF8;
+  --alt: #EEF1F5;
+  --ink: #14213D;
+  --body: #4A5568;
+  --muted: #5B6472;
+  --accent: #0E7C56;
+  --accent-ondark: #5ED3A6;
+  --classic: #B4461A;
+  --ondark: #F3F4EF;
+  --ondark-body: #C3CCDA;
+  --card-ondark: #1F2E50;
+  --line: #D5DAE1;
+}
+
+body { font-family: 'Inter', Arial, sans-serif; color: var(--ink); }
+
+section {
+  padding: 128px 128px 160px;
+  background: var(--light);
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  box-sizing: border-box;
+  counter-increment: page;
+}
+section.alt { background: var(--alt); }
+section.dark { background: var(--dark); }
+
+/* headings */
+.head { display: flex; flex-direction: column; gap: 16px; }
+.eyebrow { font-size: 24px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: var(--accent); }
+.dark .eyebrow { color: var(--accent-ondark); }
+.title { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 52px; font-weight: 600; line-height: 1.1; color: var(--ink); }
+.dark .title { color: var(--ondark); }
+
+/* text */
+.lead { font-size: 32px; line-height: 1.4; color: var(--body); }
+.dark .lead { color: var(--ondark-body); }
+.note { font-size: 24px; line-height: 1.4; color: var(--muted); }
+.dark .note { color: var(--ondark-body); }
+.pg { position: absolute; right: 128px; bottom: 64px; width: 160px; text-align: right; font-size: 24px; color: var(--muted); }
+.pg::after { content: counter(page); }
+.dark .pg { color: var(--ondark-body); }
+
+/* cover */
+section.cover { padding: 128px; justify-content: space-between; }
+.cover-title { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 96px; font-weight: 700; line-height: 1.05; color: var(--ondark); }
+.cover-sub { font-size: 32px; line-height: 1.4; color: var(--ondark-body); width: 1400px; }
+.cover-by { font-size: 24px; color: var(--ondark-body); }
+.cover-top { display: flex; flex-direction: column; gap: 32px; }
+
+/* cards */
+.cards { display: flex; gap: 32px; }
+.card { flex: 1; background: #FFFFFE; border: 1px solid var(--line); border-radius: 16px; padding: 40px; display: flex; flex-direction: column; gap: 16px; }
+.alt .card { background: var(--light); }
+.dark .card { background: var(--card-ondark); border: 1px solid #2C3D63; }
+.card-title { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 32px; font-weight: 600; line-height: 1.2; color: var(--ink); }
+.dark .card-title { color: var(--ondark); }
+.card-text { font-size: 24px; line-height: 1.45; color: var(--body); }
+.dark .card-text { color: var(--ondark-body); }
+.big { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 120px; font-weight: 700; line-height: 1; color: var(--accent); }
+.dark .big { color: var(--accent-ondark); }
+.big-classic { color: var(--classic); }
+
+/* figure slides */
+.figure { width: 1664px; height: 600px; object-fit: contain; }
+.split { display: flex; gap: 64px; align-items: center; }
+.split-text { width: 560px; display: flex; flex-direction: column; gap: 32px; }
+
+/* flow diagram */
+.flow { display: flex; align-items: stretch; }
+.step { flex: 1; background: #FFFFFE; border: 1px solid var(--line); border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 12px; }
+.step-num { font-size: 24px; font-weight: 600; color: var(--accent); }
+.step.key { border: 2px solid var(--accent); }
+.arrow { width: 64px; align-self: center; color: var(--muted); border-width: 3px; }
+
+/* tables */
+.tbl { font-size: 28px; color: var(--ink); width: 1664px; }
+.tbl { border-collapse: collapse; }
+.tbl th { font-size: 22px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); text-align: left; padding: 0 24px 16px 0; border-bottom: 2px solid var(--ink); }
+.tbl td { padding: 24px 24px 24px 0; border-bottom: 1px solid var(--line); line-height: 1.35; vertical-align: top; }
+.tbl td.gain { color: var(--accent); font-weight: 600; }
+.tbl td.cost { color: var(--body); }
+.memrow { display: flex; align-items: flex-end; gap: 48px; height: 420px; }
+.memcol { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 300px; }
+.membar { width: 160px; background: #2A78D6; border-radius: 4px 4px 0 0; }
+.memval { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 40px; font-weight: 600; color: var(--ink); }
+.memlab { font-size: 24px; line-height: 1.3; color: var(--body); text-align: center; height: 64px; }
+
+/* speed bars */
+.bars { display: flex; flex-direction: column; gap: 28px; }
+.bar-row { display: flex; align-items: center; gap: 24px; }
+.bar-label { width: 520px; font-size: 24px; line-height: 1.3; color: var(--ink); }
+.bar-track { display: flex; gap: 2px; }
+.seg-graph { height: 56px; background: #E07B39; border-radius: 4px 0 0 4px; }
+.seg-model { height: 56px; background: #2A78D6; border-radius: 0 4px 4px 0; }
+.bar-value { font-size: 28px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.legend { display: flex; gap: 40px; align-items: center; }
+.key-item { display: flex; gap: 12px; align-items: center; }
+.swatch-graph { width: 28px; height: 28px; background: #E07B39; border-radius: 4px; }
+.swatch-model { width: 28px; height: 28px; background: #2A78D6; border-radius: 4px; }
+
+/* chips */
+.chips { display: flex; flex-wrap: wrap; gap: 20px; }
+.chip { font-size: 28px; color: var(--ondark); background: var(--card-ondark); border: 1px solid #2C3D63; border-radius: 40px; padding: 14px 28px; }
+
+/* arrival motion */
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+.card, .step, .bar-row { animation: rise 500ms ease-out both; animation-delay: calc(var(--i, 0) * 120ms); }
+
+section { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+.arrow-txt { font-size: 48px; text-align: center; }
+aside { display: none; }
+body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom: 0; background: #FFF8D6; color: #222; font-size: 22px; line-height: 1.4; padding: 16px 128px; }
+.help { position: fixed; right: 12px; bottom: 8px; font: 13px Inter, Arial; color: #8A93A6; }
+</style></head>
+<body>
+<div class="stage" id="stage">
+<section id="cover" class="dark cover">
+<div class="cover-top">
+<p class="eyebrow">Portfolio project · GPU machine learning · particle physics</p>
+<h1 class="cover-title">Teaching a GPU to tell 200 collisions apart</h1>
+<p class="cover-sub">Learned per-hit pileup suppression on open CERN TrackML data: a fair comparison with the classic method, and a 3× faster GPU pipeline</p>
+</div>
+<p class="cover-by">[Your name] · [email] · [GitHub repository link]</p>
+<aside>One sentence: I built and benchmarked a small attention model that tags every detector hit with the collision it came from, on open CERN data, and made its GPU pipeline 3× faster without changing the physics result. The talk covers the problem, the model, an honest comparison with the classic method, and the GPU engineering.</aside>
+</section>
+
+<section id="problem">
+<div class="head">
+<p class="eyebrow">The problem</p>
+<h2 class="title">200 collisions per beam crossing, and usually only one of them matters</h2>
+</div>
+<div class="cards">
+<div class="card" style="--i:0">
+<p class="big">200</p>
+<p class="card-text">proton–proton collisions overlap in every beam crossing at the High-Luminosity LHC (“pileup”)</p>
+</div>
+<div class="card" style="--i:1">
+<p class="big">2.4%</p>
+<p class="card-text">of the detector hits come from the one interesting collision; the other 97.6% are noise for this event</p>
+</div>
+<div class="card" style="--i:2">
+<p class="big">40 M</p>
+<p class="card-text">beam crossings per second: the first selection (the “trigger”) has to decide in real time</p>
+</div>
+</div>
+<p class="lead">Joining hits into particle tracks is the most expensive step of reconstruction. Every hit you can drop <b>before</b> tracking is work you never do.</p>
+<div class="pg"></div>
+<aside>The High-Luminosity LHC will overlap about 200 collisions per crossing, 40 million times a second. Each crossing leaves tens of thousands of hits, each just a point in space. Only about 2.4% of them belong to the collision we care about. Tracking cost grows quickly with the number of hits, so the question is: can we drop the irrelevant hits before tracking, cheaply and without losing the interesting ones?</aside>
+</section>
+
+<section id="idea" class="alt">
+<div class="head">
+<p class="eyebrow">The idea</p>
+<h2 class="title">Tag every hit with the collision it came from</h2>
+</div>
+<div class="split">
+<div class="split-text">
+<p class="lead">A hit is just a dot with a position. A small model looks at each hit and its neighbours and estimates where along the beam its collision happened.</p>
+<p class="lead">Then the hits of the other ~199 collisions can be dropped <b>before</b> tracking.</p>
+<p class="note">Detectors can get similar information from picosecond timing sensors. The question is how much software alone can recover.</p>
+</div>
+<img src="explainer.png" alt="Explainer with four panels: many collisions at once, what one sensor plane sees, following a track through a search window, and tagging each hit with its collision" style="width:1040px;height:620px;object-fit:contain;">
+</div>
+<div class="pg"></div>
+<aside>The explainer comes from the toy-detector part of the project. Panel 2 is the key point: the computer only sees dots, all alike. Panel 4 is the idea: if every hit carries an estimate of its collision, you can reject hits from other collisions. On TrackML the use is the trigger: keep only hits compatible with the interesting collision.</aside>
+</section>
+
+<section id="approach">
+<div class="head">
+<p class="eyebrow">The model</p>
+<h2 class="title">A graph of candidate hit pairs, read by attention</h2>
+</div>
+<div class="flow">
+<div class="step" style="--i:0">
+<p class="step-num">1 · Input</p>
+<p class="card-title">27k hits</p>
+<p class="card-text">per event, on the 4 innermost pixel layers of open CERN TrackML simulation</p>
+</div>
+<div class="arrow arrow-txt">→</div>
+<div class="step" style="--i:1">
+<p class="step-num">2 · Graph</p>
+<p class="card-title">1.3 M candidate pairs</p>
+<p class="card-text">hits on other layers that a real track could join; each pair points to a spot on the beam</p>
+</div>
+<div class="arrow arrow-txt">→</div>
+<div class="step key" style="--i:2">
+<p class="step-num">3 · Attention</p>
+<p class="card-title">244k parameters</p>
+<p class="card-text">3 attention blocks decide which pairs are genuine track-mates</p>
+</div>
+<div class="arrow arrow-txt">→</div>
+<div class="step" style="--i:3">
+<p class="step-num">4 · Output</p>
+<p class="card-title">a position per hit</p>
+<p class="card-text">the trusted pairs’ average, plus an uncertainty and a noise score</p>
+</div>
+</div>
+<p class="lead">The model doesn’t invent a position: it learns <b>whom to trust</b>. Training: 70 events, PyTorch on an NVIDIA A100 slice.</p>
+<div class="pg"></div>
+<aside>Each hit is a node. Edges join hits on different layers whose bend fits a track above 0.2 GeV and that point back to the beam region; every edge carries the beam position it points to. Three rounds of attention over the edges let each hit work out which partners are real. The readout is an attention-weighted average of the edges' positions, so the output is always anchored in geometry. It's a graph transformer in about 140 lines of PyTorch, no graph library.</aside>
+</section>
+
+<section id="fair" class="alt">
+<div class="head">
+<p class="eyebrow">The evaluation</p>
+<h2 class="title">Measured against the classic method, on events the model never saw</h2>
+</div>
+<div class="cards">
+<div class="card" style="--i:0">
+<p class="card-title">Held-out data</p>
+<p class="card-text">70 events to train, 15 to choose the model, 15 to test. Open CERN TrackML data (CC-BY).</p>
+</div>
+<div class="card" style="--i:1">
+<p class="card-title">A strong baseline</p>
+<p class="card-text">Classic hit triplets (no ML): three aligned hits pointing at the collision. Clean and fast.</p>
+</div>
+<div class="card" style="--i:2">
+<p class="card-title">A ceiling</p>
+<p class="card-text">The same selection with perfect per-hit positions: how much room any model has.</p>
+</div>
+<div class="card" style="--i:3">
+<p class="card-title">Same rules for all</p>
+<p class="card-text">Same events, same collision estimate, results split by particle momentum, 68% intervals.</p>
+</div>
+</div>
+<p class="lead">Fixing an unfair first comparison changed the conclusions, and I tested and rejected one of my own explanations (a hidden momentum cut in the baseline).</p>
+<div class="pg"></div>
+<aside>The first version of the evaluation centred the methods on different collision estimates and only counted fast particles. Making it fair changed what the plot said. I suspected the baseline won through a hidden momentum cut, built a check for it, and the check showed I was wrong: the triplets win because three aligned hits are a strong filter. Showing that kind of self-correction matters more than any single number.</aside>
+</section>
+
+<section id="headline">
+<div class="head">
+<p class="eyebrow">Result</p>
+<h2 class="title">Model vs classic method at a fixed hit budget</h2>
+</div>
+<img class="figure" src="trackml_headline.png" alt="Bar chart of the interesting collision’s hits kept at budgets of 5, 10 and 20% of all hits. Fast particles: triplets 72, 79, 84; model 55, 64, 74; perfect positions 82, 84, 89. All particles: triplets 48, 54, 59; model 45, 58, 71; perfect positions 77, 79, 87." style="height:490px;">
+<p class="note"><b>All particles (right):</b> the model beats the classic method once 10% or more of the hits may be kept (71% vs 59% at 20%). <b>Fast particles (left):</b> the classic method still wins at every budget. Hatched bars: the ceiling, the room left.</p>
+<div class="pg"></div>
+<aside>Read it as: if tracking can only afford a fixed share of all hits, how many of the interesting collision's hits survive? The model wins on all particles at moderate budgets because it handles slow, curling tracks that triplets miss. For fast particles, which a trigger cares about most, the triplets still win. The hatched bars show perfect per-hit positions: well above both, so the approach has headroom. 15 test events; numbers good to a few percent.</aside>
+</section>
+
+<section id="accuracy" class="alt">
+<div class="head">
+<p class="eyebrow">Result</p>
+<h2 class="title">Per-hit accuracy on held-out events</h2>
+</div>
+<div class="cards">
+<div class="card" style="--i:0">
+<p class="big">85%</p>
+<p class="card-title">fast particles</p>
+<p class="card-text">of hits from particles above 1 GeV land within 0.5 mm of their true collision. Median error 0.09 mm.</p>
+</div>
+<div class="card" style="--i:1">
+<p class="big">50%</p>
+<p class="card-title">slow particles</p>
+<p class="card-text">of hits from particles below 0.5 GeV, the hardest case. The first version reached 21%.</p>
+</div>
+<div class="card" style="--i:2">
+<p class="big">0.20</p>
+<p class="card-title">mm, interesting collision</p>
+<p class="card-text">median error on its hits, all momenta. The first version: 0.34 mm.</p>
+</div>
+</div>
+<p class="lead">For scale: TrackML packs about 25 collisions into every millimetre along the beam.</p>
+<div class="pg"></div>
+<aside>All on the 15 test events. The fast-particle accuracy was good from the start; the work went into slow particles, which curl in the magnetic field and are where most of the hits are. The density of collisions in TrackML, about 25 per mm, is roughly 8 times what the real HL-LHC expects, so this is a harder setting than reality.</aside>
+</section>
+
+<section id="levers">
+<div class="head">
+<p class="eyebrow">Engineering</p>
+<h2 class="title">What actually moved the numbers</h2>
+</div>
+<table class="tbl">
+<tr><th style="width:560px;">Change</th><th style="width:600px;">Effect</th><th>Cost</th></tr>
+<tr><td>Graph threshold 0.5 → 0.2 GeV<br><span class="note">let slow, curling particles into the graph</span></td><td class="gain">slow-particle accuracy 21% → 41%</td><td class="cost">2.4× more edges; needed new memory tricks</td></tr>
+<tr><td>Model width 32 → 64</td><td class="gain">+2 to +7 points across momenta</td><td class="cost">1.6× slower per event</td></tr>
+<tr><td>Training 20 → 40 epochs</td><td class="gain">+1 to +3 points; then converged</td><td class="cost">2× training time, nothing at inference</td></tr>
+</table>
+<p class="lead">The biggest gain came from changing <b>what the model sees</b> (the graph), not from a bigger model.</p>
+<div class="pg"></div>
+<aside>Each change was one controlled run against the same validation events. Lowering the graph threshold was the decisive step: before it, slow particles had almost no correct partners in the graph, so no model could place them. The bigger model and longer training added a few points each and confirmed the model had converged at 40 epochs.</aside>
+</section>
+
+<section id="memory" class="alt">
+<div class="head">
+<p class="eyebrow">Engineering</p>
+<h2 class="title">Fitting a 4× bigger model into a 10 GB GPU slice</h2>
+</div>
+<div class="split" style="align-items:flex-end;">
+<div class="memrow">
+<div class="memcol"><p class="memval">6.3 GB</p><div class="membar" style="height:260px;"></div><p class="memlab">plain training,<br>small model</p></div>
+<div class="memcol"><p class="memval">3.1 GB</p><div class="membar" style="height:128px;"></div><p class="memlab">+ gradient<br>checkpointing</p></div>
+<div class="memcol"><p class="memval">2.2 GB</p><div class="membar" style="height:91px;background:var(--accent);"></div><p class="memlab">+ φ-sector training,<br>4× bigger model</p></div>
+</div>
+<div class="split-text" style="width:640px;">
+<p class="lead"><b>Checkpointing:</b> recompute activations in the backward pass instead of storing them. Same gradients, half the memory.</p>
+<p class="lead"><b>Sectors:</b> train on a quarter of the detector at a time, with an overlap margin and a masked loss so no edge is cut.</p>
+<p class="note">Tried and dropped: bf16 autocast saved only ~10%.</p>
+</div>
+</div>
+<div class="pg"></div>
+<aside>The A100 was shared as a MIG 2g.10gb slice, and the 0.2 GeV graph ran out of memory. Gradient checkpointing halved peak step memory with bit-identical gradients, which I checked in a unit test. The wider models still did not fit, so I split each event into four azimuthal sectors with a 0.3 rad margin and masked the loss to the core, so every hit sees its full neighbourhood. bf16 autocast was measured and rejected: the memory is dominated by per-edge tensors, not by precision.</aside>
+</section>
+
+<section id="speed">
+<div class="head">
+<p class="eyebrow">Engineering</p>
+<h2 class="title">3× faster inference, same physics result</h2>
+</div>
+<div class="legend note"><span class="key-item"><span class="swatch-graph"></span>build the graph</span><span class="key-item"><span class="swatch-model"></span>run the model</span><span>ms per event, median of 15 test events, A100 MIG 2g.10gb</span></div>
+<div class="bars">
+<div class="bar-row" style="--i:0"><p class="bar-label">Graph in NumPy (CPU), model fp32</p><div class="bar-track"><div class="seg-graph" style="width:519px;"></div><div class="seg-model" style="width:421px;"></div></div><p class="bar-value">655 ms</p></div>
+<div class="bar-row" style="--i:1"><p class="bar-label">Graph built on the GPU (PyTorch)</p><div class="bar-track"><div class="seg-graph" style="width:33px;"></div><div class="seg-model" style="width:420px;"></div></div><p class="bar-value">316 ms</p></div>
+<div class="bar-row" style="--i:2"><p class="bar-label"><b>+ attention blocks in fp16</b></p><div class="bar-track"><div class="seg-graph" style="width:33px;"></div><div class="seg-model" style="width:283px;"></div></div><p class="bar-value">221 ms · 4.8 events/s</p></div>
+</div>
+<div class="cards">
+<div class="card" style="--i:3"><p class="card-title">Graph 16× faster</p><p class="card-text">362 → 23 ms, identical edges (tested against NumPy)</p></div>
+<div class="card" style="--i:4"><p class="card-title">fp16: 1.5× and half the memory</p><p class="card-text">6.6 → 3.4 GB; softmax and averaging kept in fp32</p></div>
+<div class="card" style="--i:5"><p class="card-title">Result unchanged</p><p class="card-text">99% of hits move by less than 0.05 mm vs the fp32 reference</p></div>
+</div>
+<div class="pg"></div>
+<aside>A benchmark script times graph building and model separately, with warm-up and repeats, and checks every variant against the fp32 NumPy reference. First bottleneck: graph building on the CPU, more than half the time; rewriting it in PyTorch on the GPU made it 16 times faster with the same edges. Then the model: running the attention blocks in half precision while keeping the numerically sensitive softmax and weighted average in fp32. torch.compile was also tried but needs Triton, which the SWAN image lacks; that's the next step.</aside>
+</section>
+
+<section id="lessons" class="alt">
+<div class="head">
+<p class="eyebrow">Take-aways</p>
+<h2 class="title">What I would tell the next person on this problem</h2>
+</div>
+<div class="cards" style="flex-wrap:wrap;">
+<div class="card" style="--i:0;flex-basis:700px;"><p class="card-title">Memory traffic, not FLOPs</p><p class="card-text">A million edges per event: per-edge tensors set both the memory limit and the speed. Every win came from moving less data.</p></div>
+<div class="card" style="--i:1;flex-basis:700px;"><p class="card-title">Fix the data structure before the model</p><p class="card-text">Changing the graph doubled slow-particle accuracy; a wider model added a few points.</p></div>
+<div class="card" style="--i:2;flex-basis:700px;"><p class="card-title">Fair evaluation changes conclusions</p><p class="card-text">A shared reference, all momenta, and error bars turned “the model loses” into “it wins where it should”.</p></div>
+<div class="card" style="--i:3;flex-basis:700px;"><p class="card-title">Report where you lose</p><p class="card-text">The classic method still wins on fast particles. Saying so makes the rest believable.</p></div>
+</div>
+<div class="pg"></div>
+<aside>Four lessons that carry over to any GPU ML system. Graph workloads are bandwidth-bound. Input representation beats model size. Evaluation design decides the story. And credibility comes from showing the losses next to the wins.</aside>
+</section>
+
+<section id="next">
+<div class="head">
+<p class="eyebrow">Next</p>
+<h2 class="title">Where this goes, and what it doesn’t show yet</h2>
+</div>
+<div class="cards">
+<div class="card" style="--i:0"><p class="card-title">Combine with triplets</p><p class="card-text">Use the classic method for fast particles and the model for slow ones: the two are strong in different places.</p></div>
+<div class="card" style="--i:1"><p class="card-title">Batching and kernel fusion</p><p class="card-text">Batch events and fuse the per-edge attention with torch.compile / Triton or a custom CUDA kernel.</p></div>
+<div class="card" style="--i:2"><p class="card-title">Add hit timing</p><p class="card-text">The toy detector in the repo already simulates picosecond timing: test how much it adds to the model.</p></div>
+</div>
+<p class="note"><b>Limitations:</b> 15 test events (numbers good to a few percent); barrel pixel layers only; TrackML is about 8× denser in collisions than the real HL-LHC.</p>
+<div class="pg"></div>
+<aside>The combination is the obvious next physics step since the methods fail in different places. The engineering next step is throughput: batching and fusing the per-edge work, which is where the remaining time goes. Timing is the detector-side direction. The limitations are stated plainly: a small test set, only part of the detector, and a harder-than-real setting.</aside>
+</section>
+
+<section id="skills" class="dark">
+<div class="head">
+<p class="eyebrow">What this project shows</p>
+<h2 class="title">From a physics question to a fast, honestly measured GPU pipeline</h2>
+</div>
+<div class="chips">
+<span class="chip">PyTorch &amp; CUDA on A100 (MIG)</span>
+<span class="chip">Graph attention from scratch</span>
+<span class="chip">Mixed precision (fp16 / fp32)</span>
+<span class="chip">Gradient checkpointing</span>
+<span class="chip">Domain-split training</span>
+<span class="chip">GPU data pipelines</span>
+<span class="chip">Benchmarking with parity checks</span>
+<span class="chip">Fair baselines &amp; statistics</span>
+<span class="chip">Reproducible evaluation, unit tests</span>
+<span class="chip">Open data, public code</span>
+</div>
+<p class="lead">Code, results and write-up: [GitHub repository link]</p>
+<p class="title" style="font-size:72px;margin-top:auto;">Questions?</p>
+<div class="pg"></div>
+<aside>Close on the skills, all demonstrated in public code: the model, the memory and speed work, and the evaluation. Point to the repository: README, the study summary in docs, and the benchmark JSON so anyone can check the numbers.</aside>
+</section>
+
+</div>
+<p class="help">← → to move · N for speaker notes · F for full screen</p>
+<script>
+// Fit 1920x1080 slides to the window width; arrow keys jump between slides.
+const stage = document.getElementById('stage');
+const slides = [...document.querySelectorAll('section')];
+function fit() {
+  const k = window.innerWidth / 1920;
+  stage.style.transform = 'scale(' + k + ')';
+  stage.style.transformOrigin = '0 0';
+  document.body.style.height = (1080 * k * slides.length) + 'px';
+}
+function current() {
+  const k = window.innerWidth / 1920;
+  return Math.round(window.scrollY / (1080 * k));
+}
+function go(i) {
+  i = Math.max(0, Math.min(slides.length - 1, i));
+  window.scrollTo({ top: i * 1080 * window.innerWidth / 1920 });
+}
+window.addEventListener('resize', fit);
+document.addEventListener('keydown', e => {
+  if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(current() + 1); }
+  if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); go(current() - 1); }
+  if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('notes');
+  if (e.key === 'f' || e.key === 'F') document.documentElement.requestFullscreen?.();
+});
+fit();
+</script>
+</body></html>
