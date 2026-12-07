@@ -87,7 +87,8 @@ def run_classic(tables: dict[str, pd.DataFrame], cfg: Config, use_time: bool, ma
                               cfg.geometry.vertex.z, cfg.seeding, cfg.response.sigma_t, use_time,
                               triplet_filter, hit_vertex)
         counts.add_event(res.tracks, cols["particle_id"], p["particle_id"].to_numpy(),
-                         p["reconstructible"].to_numpy(dtype=bool), p["p"].to_numpy())
+                         p["reconstructible"].to_numpy(dtype=bool), p["p"].to_numpy(),
+                         p["displaced"].to_numpy(dtype=bool) if "displaced" in p else None)
         counts.doublets += res.n_doublets
         counts.doublets_kept += res.n_doublets_kept
         counts.triplets += res.n_triplets

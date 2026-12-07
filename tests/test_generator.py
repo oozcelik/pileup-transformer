@@ -79,3 +79,29 @@ def test_io_round_trip(tmp_path):
     assert cfg2 == cfg
     for k in t:
         pd.testing.assert_frame_equal(t[k], t2[k], check_dtype=False)
+
+
+def test_v0_daughters_reconstruct_parent_mass_and_are_displaced():
+    from pileup_tf.generator import M_PION, _v0_daughters
+
+    ph = Config().physics
+    ph.v0_per_collision = 1.0
+    zeros = np.zeros(500)
+    d = _v0_daughters(ph, np.random.default_rng(0), zeros, zeros, zeros, zeros)
+    n = d["p"].shape[0] // 2
+    p1, p2 = d["p"][:n], d["p"][n:]
+    e = np.sqrt((p1**2).sum(1) + M_PION**2) + np.sqrt((p2**2).sum(1) + M_PION**2)
+    mass = np.sqrt(e**2 - ((p1 + p2) ** 2).sum(1))
+    np.testing.assert_allclose(mass, ph.v0_mass, rtol=1e-6)
+    assert (d["z"] > 0).all() and np.median(d["z"]) > 50  # decays happen downstream of the collision
+
+
+def test_displaced_efficiency_reported():
+    cfg = _cfg(5)
+    cfg.physics.v0_per_collision = 1.0
+    t = generate_events(cfg, 10)
+    assert t["particles"].displaced.any()
+    from pileup_tf.evaluate import run_classic
+
+    s = run_classic(t, cfg, use_time=False)
+    assert s["efficiency_displaced"]["n"] > 0

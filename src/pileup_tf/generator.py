@@ -65,6 +65,47 @@ def _noise(region: RegionGeometry, first_plane, rate, window, rng, out):
         })
 
 
+M_PION = 0.13957  # GeV
+
+
+def _v0_daughters(ph, rng, vx, vy, vz, vt):
+    """K_S-like neutral decays to two charged pions: Poisson(v0_per_collision)
+    per collision, same eta/pt spectrum as prompt particles, exponential decay
+    length (beta gamma c tau), isotropic two-body decay in the rest frame.
+    Daughters belong to their parent collision (vertex) but start displaced."""
+    n_v0 = rng.poisson(ph.v0_per_collision, vx.size)
+    pv = np.repeat(np.arange(vx.size), n_v0)
+    n = pv.size
+    eta = rng.uniform(ph.eta_min, ph.eta_max, n)
+    phi = rng.uniform(-np.pi, np.pi, n)
+    pt = ph.pt_min + rng.exponential(ph.pt_mean - ph.pt_min, n)
+    theta = 2.0 * np.arctan(np.exp(-eta))
+    p = pt / np.sin(theta)
+    nhat = np.stack([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)], axis=1)
+    e = np.sqrt(p**2 + ph.v0_mass**2)
+    beta, gamma = p / e, e / ph.v0_mass
+    length = rng.exponential(p / ph.v0_mass * ph.v0_ctau)
+    dec = np.stack([vx[pv], vy[pv], vz[pv]], axis=1) + length[:, None] * nhat
+    t_dec = vt[pv] + length / (beta * C_LIGHT)
+
+    cos_s = rng.uniform(-1.0, 1.0, n)
+    phi_s = rng.uniform(-np.pi, np.pi, n)
+    sin_s = np.sqrt(1.0 - cos_s**2)
+    u = np.stack([sin_s * np.cos(phi_s), sin_s * np.sin(phi_s), cos_s], axis=1)
+    e_star = ph.v0_mass / 2
+    p_star = np.sqrt(e_star**2 - M_PION**2)  # two-body decay momentum
+    moms = []
+    for sign in (1.0, -1.0):  # back-to-back in the rest frame, boosted along nhat
+        pu = sign * p_star * u
+        par = (pu * nhat).sum(axis=1)
+        moms.append(pu - par[:, None] * nhat + (gamma * (par + beta * e_star))[:, None] * nhat)
+    return {
+        "vertex": np.r_[pv, pv], "p": np.concatenate(moms), "q": np.r_[np.ones(n, int), -np.ones(n, int)],
+        "x": np.r_[dec[:, 0], dec[:, 0]], "y": np.r_[dec[:, 1], dec[:, 1]], "z": np.r_[dec[:, 2], dec[:, 2]],
+        "t": np.r_[t_dec, t_dec],
+    }
+
+
 def generate_event(cfg: Config, rng: np.random.Generator, event_id: int = 0) -> dict[str, pd.DataFrame]:
     ph, geo, resp = cfg.physics, cfg.geometry, cfg.response
 
@@ -83,11 +124,31 @@ def generate_event(cfg: Config, rng: np.random.Generator, event_id: int = 0) -> 
     q = rng.choice(np.array([-1, 1]), n)
     theta = 2.0 * np.arctan(np.exp(-eta))
     p = pt / np.sin(theta)
+    tx, ty = np.tan(theta) * np.cos(phi), np.tan(theta) * np.sin(phi)
+    x0, y0, z0, t0 = vx[vid], vy[vid], vz[vid], vt[vid]
+    displaced = np.zeros(n, dtype=bool)
+
+    if ph.v0_per_collision > 0:
+        d = _v0_daughters(ph, rng, vx, vy, vz, vt)
+        px, py, pz = d["p"].T
+        fwd = pz > 0  # backward-going daughters never reach the planes
+        px, py, pz = px[fwd], py[fwd], pz[fwd]
+        pd_ = np.sqrt(px**2 + py**2 + pz**2)
+        th = np.arccos(pz / pd_)
+        vid = np.r_[vid, d["vertex"][fwd]]
+        eta = np.r_[eta, -np.log(np.tan(th / 2))]
+        phi = np.r_[phi, np.arctan2(py, px)]
+        pt = np.r_[pt, np.hypot(px, py)]
+        q = np.r_[q, d["q"][fwd]]
+        p = np.r_[p, pd_]
+        tx, ty = np.r_[tx, px / pz], np.r_[ty, py / pz]
+        x0, y0, z0, t0 = (np.r_[a, d[k][fwd]] for a, k in ((x0, "x"), (y0, "y"), (z0, "z"), (t0, "t")))
+        displaced = np.r_[displaced, np.ones(fwd.sum(), dtype=bool)]
+        n = vid.size
     theta0 = ms_theta0(p, resp.x_over_x0)
 
     state = {
-        "x": vx[vid], "y": vy[vid], "z": vz[vid], "t0": vt[vid],
-        "tx": np.tan(theta) * np.cos(phi), "ty": np.tan(theta) * np.sin(phi),
+        "x": x0, "y": y0, "z": z0, "t0": t0, "tx": tx, "ty": ty,
         "path": np.zeros(n), "alive": np.ones(n, dtype=bool),
     }
     out: list[dict] = []
@@ -116,6 +177,7 @@ def generate_event(cfg: Config, rng: np.random.Generator, event_id: int = 0) -> 
     particles = pd.DataFrame({
         "event_id": event_id, "particle_id": np.arange(n), "vertex_id": vid,
         "q": q, "p": p, "pt": pt, "eta": eta, "phi": phi,
+        "displaced": displaced, "origin_z": z0,
         "nhits_vertex": nhits_vertex, "nhits_downstream": nhits_downstream,
         "reconstructible": nhits_vertex >= MIN_HITS_RECONSTRUCTIBLE,
     })

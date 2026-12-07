@@ -1,0 +1,21 @@
+# Reference benchmark for milestone 2 (overrides of src/pileup_tf/config.py).
+# Closer to a real pixel vertex detector than the code defaults:
+# - search-by-triplet seeding (LHCb VELO style) as the classic baseline,
+# - no beamline-pointing cut, so displaced tracks can be found (as in the VELO),
+# - K_S-like displaced decays, more noise, lower hit efficiency, more material.
+# Hit resolution stays at 12 um (55 um pixels).
+
+physics:
+  v0_per_collision: 0.5   # displaced two-pion decays per collision
+
+response:
+  efficiency: 0.97
+  noise_per_plane_vertex: 20.0
+  x_over_x0: 0.015
+
+seeding:
+  algorithm: sbt
+  # pointing cut off: accept any doublet slope and origin
+  z0_max: 1.0e+9
+  r_slope_min: -1.0e+9
+  r_slope_max: 1.0e+9

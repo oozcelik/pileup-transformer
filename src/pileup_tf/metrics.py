@@ -49,6 +49,8 @@ class Counts:
     found: int = 0
     reco_p: np.ndarray = field(default_factory=lambda: np.zeros(P_BINS.size - 1, dtype=np.int64))
     found_p: np.ndarray = field(default_factory=lambda: np.zeros(P_BINS.size - 1, dtype=np.int64))
+    reco_displaced: int = 0
+    found_displaced: int = 0
     doublets: int = 0
     doublets_kept: int = 0
     triplets: int = 0
@@ -57,7 +59,7 @@ class Counts:
     candidates: int = 0
     seconds: list[float] = field(default_factory=list)
 
-    def add_event(self, tracks, hit_pid, particle_id, reconstructible, p):
+    def add_event(self, tracks, hit_pid, particle_id, reconstructible, p, displaced=None):
         matched = match_tracks(tracks, hit_pid)
         good = matched[matched >= 0]
         uniq, mult = np.unique(good, return_counts=True)
@@ -71,6 +73,9 @@ class Counts:
         self.found += int(found.sum())
         self.reco_p += np.histogram(p[reconstructible], P_BINS)[0]
         self.found_p += np.histogram(p[found], P_BINS)[0]
+        if displaced is not None:
+            self.reco_displaced += int((reconstructible & displaced).sum())
+            self.found_displaced += int((found & displaced).sum())
 
 
 def clopper_pearson(k, n, cl: float = 0.6827) -> tuple[float, float]:
@@ -96,6 +101,7 @@ def summarize(c: Counts) -> dict:
         "efficiency": rate(c.found, c.reconstructible),
         "ghost_rate": rate(c.ghosts, c.tracks),
         "clone_rate": rate(c.clones, c.tracks - c.ghosts),
+        "efficiency_displaced": rate(c.found_displaced, c.reco_displaced),
         "efficiency_vs_p": {
             "p_bins": P_BINS.tolist(),
             "bins": [rate(f, r) for f, r in zip(c.found_p, c.reco_p)],

@@ -48,6 +48,10 @@ class Physics:
     eta_max: float = 5.0
     pt_mean: float = 0.6
     pt_min: float = 0.05
+    # K_S-like displaced decays to two charged pions (0 = off)
+    v0_per_collision: float = 0.0
+    v0_ctau: float = 26.84  # mm
+    v0_mass: float = 0.4976  # GeV; decays to two charged pions
 
 
 @dataclass
@@ -80,6 +84,18 @@ class Seeding:
     vertex_dt_max: float = 0.06
 
 
+def _numeric(cls, values: dict):
+    """Build cls, converting values to float where the default is a float.
+    (PyYAML reads e.g. 1.0e9, without an exponent sign, as a string.)"""
+    defaults = cls()
+    out = {}
+    for k, v in values.items():
+        if isinstance(getattr(defaults, k, None), float) and not isinstance(v, bool):
+            v = float(v)
+        out[k] = v
+    return cls(**out)
+
+
 @dataclass
 class Config:
     geometry: Geometry = field(default_factory=Geometry)
@@ -100,9 +116,9 @@ class Config:
         )
         return cls(
             geometry=geometry,
-            physics=Physics(**d.get("physics", {})),
-            response=Response(**d.get("response", {})),
-            seeding=Seeding(**d.get("seeding", {})),
+            physics=_numeric(Physics, d.get("physics", {})),
+            response=_numeric(Response, d.get("response", {})),
+            seeding=_numeric(Seeding, d.get("seeding", {})),
         )
 
 
