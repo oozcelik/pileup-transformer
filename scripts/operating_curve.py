@@ -9,7 +9,9 @@ along a path of increasingly wide (tol_xy, dphi_max) windows:
   perfect collision     per-hit collision from truth: the upper bound
 
   python scripts/operating_curve.py --config configs/benchmark.yaml --mu 40 --n-events 50 \
-      --out-json docs/operating_curve_mu40.json --out-png docs/operating_curve_mu40.png
+      --out-json docs/bench/operating_curve_mu40.json --out-png docs/operating_curve_mu40.png
+  # redraw the figure from the saved results, without re-running:
+  python scripts/operating_curve.py --replot docs/bench/operating_curve_mu40.json --out-png docs/operating_curve_mu40.png
 """
 
 import argparse
@@ -38,7 +40,7 @@ def methods(cfg, sigma_t, z_res):
     return [
         ("No timing", False, None, None, None),
         (f"{sigma_t * 1e3:.0f} ps hit-time cut", True, sigma_t, None, None),
-        (f"z₀ estimate ±{z_res:g} mm, no timing (model target)", False, None,
+        (f"z₀ from truth smeared by ±{z_res:g} mm, no timing (stand-in for the model)", False, None,
          truth_hit_vertex(cfg, z_res, 0.0), (k * z_res, np.inf)),
         ("Perfect collision information", False, None, truth_hit_vertex(cfg), (1e-3, 1e-3)),
     ]
@@ -63,10 +65,16 @@ def run(cfg, tables, sigma_t, z_res, seed):
     return rows
 
 
+# labels of results saved before the legend was reworded
+RENAMED = {"z₀ estimate ±5 mm, no timing (model target)": "z₀ from truth smeared by ±5 mm, no timing "
+           "(stand-in for the model)"}
+
+
 def plot(rows, mu, n_events, path):
-    plt.rcParams.update(RC)
     """Three panels against the search-window size: efficiency, displaced-track
     efficiency, ghost rate. One line per method."""
+    plt.rcParams.update(RC)
+    rows = [{**r, "method": RENAMED.get(r["method"], r["method"])} for r in rows]
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.4), constrained_layout=True)
     names = list(dict.fromkeys(r["method"] for r in rows))
     panels = (("efficiency", "Efficiency, all tracks [%]", "higher is better"),
@@ -87,6 +95,7 @@ def plot(rows, mu, n_events, path):
             ticks = [0, 0.01, 0.03, 0.1, 0.3, 1]
             ax.set_yticks(ticks, [f"{v:g}" for v in ticks])
             ax.set_ylim(-0.002, None)
+            ax.axhline(0.01, color=INK_MUTED, linewidth=0.8, linestyle=":")  # where the scale changes
         ax.set_xlabel("Search window (tol) [mm]  →  wider")
         ax.set_title(title, loc="left", fontsize=11, color=INK)
         ax.text(0.99, 0.02, hint, transform=ax.transAxes, ha="right", va="bottom", fontsize=8, color=INK_MUTED)
@@ -95,7 +104,8 @@ def plot(rows, mu, n_events, path):
     fig.legend(handles, labels, loc="outside upper center", ncol=4, frameon=False, fontsize=9)
     fig.text(0.01, -0.02, f"μ = {mu:g}, {n_events} evaluation events, search-by-triplet seeding on the benchmark "
              "setup. The azimuth window opens together with tol (0.005 → 0.06 rad). Error bars: 68% intervals; "
-             "at 0.01% ghosts the sample holds only ~5 ghost tracks.",
+             "at 0.01% ghosts the sample holds only ~5 ghost tracks.\nGhost-rate axis: logarithmic above the "
+             "dotted line at 0.01%, linear below it, so that 0 fits.",
              fontsize=8, color=INK_MUTED, ha="left", va="top")
     fig.savefig(path, dpi=150, bbox_inches="tight")
 
@@ -108,9 +118,18 @@ def main():
     ap.add_argument("--seed", type=int, default=1, help="evaluation seed")
     ap.add_argument("--sigma-t", type=float, default=0.020, help="hit time resolution for the time-cut curve [ns]")
     ap.add_argument("--z-res", type=float, default=5.0, help="z0 resolution of the stand-in model [mm]")
-    ap.add_argument("--out-json", required=True)
+    ap.add_argument("--out-json")
     ap.add_argument("--out-png", required=True)
+    ap.add_argument("--replot", help="redraw from a saved --out-json file instead of running")
     args = ap.parse_args()
+
+    if args.replot:
+        saved = json.loads(Path(args.replot).read_text())
+        plot(saved["rows"], saved["args"]["mu"], saved["args"]["n_events"], args.out_png)
+        print(f"-> {args.out_png}")
+        return
+    if not args.out_json:
+        ap.error("--out-json is required unless --replot is given")
 
     cfg = load_config(args.config)
     cfg.physics.mu = args.mu

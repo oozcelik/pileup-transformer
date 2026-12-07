@@ -2,8 +2,8 @@
 
 A small transformer that tells, for every sensor hit in a particle detector, which
 collision it came from, so that track reconstruction stays clean when dozens of
-collisions happen at once. Built on a fully public toy detector; no
-experiment-internal code or data.
+collisions happen at once. Built on a public toy detector and on open TrackML simulation
+data; no experiment-internal code or data.
 
 **Status: work in progress.** Toy detector, LHCb-style baseline and headroom studies
 are done. A first model is trained and evaluated on open TrackML data at μ = 200
@@ -28,6 +28,13 @@ collision it belongs to, so the window can be wide without the wrong hits gettin
 Detectors can do something similar with picosecond timing sensors; the question here is
 how much of that benefit software alone can recover.
 
+The same per-hit tag has a second use, in the *trigger*: the first, fast decision on
+which beam crossings to keep. At the future High-Luminosity LHC about 200 collisions
+overlap, and usually only one of them is interesting. If each hit's collision is known,
+the hits of the other ~199 can be dropped *before* tracking, so far fewer hits have to be
+joined into tracks. That is what the [TrackML results](#open-data-trackml-at-μ--200-trigger-use-case)
+below measure.
+
 ## Results so far
 All numbers: benchmark setup (`configs/benchmark.yaml`), μ = 40, 50 evaluation events,
 68% intervals.
@@ -51,15 +58,16 @@ All numbers: benchmark setup (`configs/benchmark.yaml`), μ = 40, 50 evaluation 
   |---|---|---|---|
   | none | 98.15% | 0.67% | 35 |
   | 20 ps hit-time sensors | 98.60% | 0.08% | 24 |
-  | z₀ estimate ±5 mm, no timing (**model target**) | 98.56% | 0.14% | 24 |
+  | z₀ from truth smeared by ±5 mm, no timing (**stand-in for the model**) | 98.56% | 0.14% | 24 |
   | perfect (truth) | 98.70% | 0.01% | 22 |
 
-  The model target is truth smeared by 5 mm, a stand-in for what the transformer has to learn.
+  The green line is not a trained model: it is the truth smeared by 5 mm, a stand-in for
+  what the model has to learn.
 - **Model cost (timing check, untrained).** A 20k-parameter local-attention model costs
   2.5 ms/event on a GPU (a ~2/7 slice of an A100), copies included. On one CPU core it
   costs ~110 ms, too slow against a 15–35 ms baseline.
 - **Not shown yet:** a model trained on the toy detector. Whether it reaches the green
-  "model target" line, and at what cost, is the M2 question. (A model trained on TrackML
+  stand-in line, and at what cost, is the M2 question. (A model trained on TrackML
   is below.)
 
 ### Open data: TrackML at μ = 200 (trigger use case)
@@ -68,7 +76,17 @@ a top-quark pair, 2.4% of all hits) and drop the rest before tracking. The study
 four innermost cylindrical sensor layers around the beam (the *barrel pixel layers*,
 radii 32–172 mm), where tracking usually starts.
 
-Every method first estimates where the interesting collision sits along the beam, then
+**In one picture:** with a fixed budget of hits to track, how many of the interesting
+collision's hits survive?
+
+![Interesting hits kept at a budget of 5, 10 and 20% of all hits: classic triplets, the model, perfect positions](docs/trackml_headline.png)
+
+The model keeps more than the classic method once 10% or more of the hits may be kept,
+counting all particles (right). For fast particles, which a trigger cares about most, the
+classic method still wins at every budget shown (left). The hatched bars show how much a
+perfect per-hit estimate would gain: the room left for the model.
+
+The full curves, for experts. Every method first estimates where the interesting collision sits along the beam, then
 keeps the hits that seem to come from within a window around it. Each point on a curve is
 one window size (0.05–10 mm). Up and to the left is better: more interesting hits kept
 for less tracking work.
