@@ -5,9 +5,13 @@
   "data": "/eos/user/o/oozcelik/pileup-transformer/data/trackml_prepared",
   "split": "test",
   "checkpoint": [
-   "outputs/trackml_model_pt0p5/best.pt",
-   "outputs/trackml_model/best.pt",
-   "outputs/trackml_model_d64/best.pt"
+   "outputs/trackml_model_d64_e40/best.pt"
+  ],
+  "variants": [
+   "numpy-fp32",
+   "gpu-fp32",
+   "gpu-fp16",
+   "gpu-fp16-compile"
   ],
   "device": "auto",
   "max_events": null,
@@ -17,94 +21,112 @@
  },
  "results": [
   {
-   "checkpoint": "outputs/trackml_model_pt0p5/best.pt",
-   "d": 32,
-   "blocks": 3,
-   "heads": 2,
-   "n_params": 62432,
-   "graph_pt_min": 0.5,
-   "events": 15,
-   "repeats": 3,
-   "hits_per_event": 27418.0,
-   "edges_per_event": 521744.26666666666,
-   "graph_build_cpu": {
-    "median_ms": 160.3541790973395,
-    "p90_ms": 206.20436379685998,
-    "mean_ms": 164.6121876935164
+   "variant": "numpy-fp32",
+   "graph": "numpy",
+   "block_dtype": "float32",
+   "compiled": false,
+   "warmup_s": 3.758890259079635,
+   "graph_ms": {
+    "median_ms": 361.562707927078,
+    "p90_ms": 407.74483401328325,
+    "mean_ms": 350.6716778450128
    },
-   "model": {
-    "median_ms": 80.35099506378174,
-    "p90_ms": 89.88740192726254,
-    "mean_ms": 76.65786823878686
+   "model_ms": {
+    "median_ms": 293.1350178550929,
+    "p90_ms": 329.9757328815758,
+    "mean_ms": 277.6803659326914
    },
-   "end_to_end": {
-    "median_ms": 85.37342003546655,
-    "p90_ms": 95.76032720506191,
-    "mean_ms": 82.20269453918769
+   "total_ms": {
+    "median_ms": 654.9240108579397,
+    "p90_ms": 735.9433575998992,
+    "mean_ms": 628.5756723696572
    },
-   "model_hits_per_s": 357667.1335888677,
-   "model_edges_per_s": 6806141.08706297,
-   "peak_gpu_memory_gb": 1.764995584
-  },
-  {
-   "checkpoint": "outputs/trackml_model/best.pt",
-   "d": 32,
-   "blocks": 3,
-   "heads": 2,
-   "n_params": 62432,
-   "graph_pt_min": 0.2,
-   "events": 15,
-   "repeats": 3,
-   "hits_per_event": 27418.0,
    "edges_per_event": 1264766.9333333333,
-   "graph_build_cpu": {
-    "median_ms": 475.6774948909879,
-    "p90_ms": 538.257124600932,
-    "mean_ms": 442.8947811325391
-   },
-   "model": {
-    "median_ms": 188.42729995958507,
-    "p90_ms": 212.24083001725376,
-    "mean_ms": 179.4467732258555
-   },
-   "end_to_end": {
-    "median_ms": 193.24578996747732,
-    "p90_ms": 216.8302955571562,
-    "mean_ms": 185.38564718328416
-   },
-   "model_hits_per_s": 152791.8251586008,
-   "model_edges_per_s": 7048145.311264366,
-   "peak_gpu_memory_gb": 4.220663296
-  },
-  {
-   "checkpoint": "outputs/trackml_model_d64/best.pt",
+   "hits_per_event": 27418.0,
+   "events_per_s": 1.5908983499633642,
+   "peak_gpu_memory_gb": 6.616807424,
+   "reference": true,
+   "dz_vs_ref_median_mm": 0.0,
+   "dz_vs_ref_p99_mm": 0.0,
+   "share_dz_vs_ref_above_0p1mm": 0.0,
+   "within_0p5mm_all": 0.6350843806578652,
+   "checkpoint": "outputs/trackml_model_d64_e40/best.pt",
    "d": 64,
-   "blocks": 3,
-   "heads": 2,
    "n_params": 243616,
-   "graph_pt_min": 0.2,
-   "events": 15,
-   "repeats": 3,
-   "hits_per_event": 27418.0,
+   "graph_pt_min": 0.2
+  },
+  {
+   "variant": "gpu-fp32",
+   "graph": "torch",
+   "block_dtype": "float32",
+   "compiled": false,
+   "warmup_s": 1.9131417300086468,
+   "graph_ms": {
+    "median_ms": 22.99957093782723,
+    "p90_ms": 24.90165615454316,
+    "mean_ms": 22.198208975088264
+   },
+   "model_ms": {
+    "median_ms": 292.65562701039016,
+    "p90_ms": 329.8086727038026,
+    "mean_ms": 277.40825199936
+   },
+   "total_ms": {
+    "median_ms": 316.147438948974,
+    "p90_ms": 354.94510727003217,
+    "mean_ms": 299.845814699721
+   },
    "edges_per_event": 1264766.9333333333,
-   "graph_build_cpu": {
-    "median_ms": 340.1231160387397,
-    "p90_ms": 485.94265496358275,
-    "mean_ms": 357.6562197258075
+   "hits_per_event": 27418.0,
+   "events_per_s": 3.33504738427463,
+   "peak_gpu_memory_gb": 6.61627136,
+   "dz_vs_ref_median_mm": 4.76837158203125e-07,
+   "dz_vs_ref_p99_mm": 8.702278137207031e-06,
+   "share_dz_vs_ref_above_0p1mm": 0.0,
+   "within_0p5mm_all": 0.6350843806578652,
+   "checkpoint": "outputs/trackml_model_d64_e40/best.pt",
+   "d": 64,
+   "n_params": 243616,
+   "graph_pt_min": 0.2
+  },
+  {
+   "variant": "gpu-fp16",
+   "graph": "torch",
+   "block_dtype": "float16",
+   "compiled": false,
+   "warmup_s": 1.4225872098468244,
+   "graph_ms": {
+    "median_ms": 22.7900471072644,
+    "p90_ms": 25.30556204728782,
+    "mean_ms": 22.188859469153815
    },
-   "model": {
-    "median_ms": 293.1023358833045,
-    "p90_ms": 329.8776797018945,
-    "mean_ms": 277.68633532751767
+   "model_ms": {
+    "median_ms": 197.1094070468098,
+    "p90_ms": 222.33646768145263,
+    "mean_ms": 187.66008678616748
    },
-   "end_to_end": {
-    "median_ms": 297.0863610971719,
-    "p90_ms": 334.88585888408124,
-    "mean_ms": 281.8318777096768
+   "total_ms": {
+    "median_ms": 220.5121018923819,
+    "p90_ms": 247.33908628113568,
+    "mean_ms": 210.0620458730393
    },
-   "model_hits_per_s": 98737.30361150754,
-   "model_edges_per_s": 4554660.321479636,
-   "peak_gpu_memory_gb": 7.472667648
+   "edges_per_event": 1264766.9333333333,
+   "hits_per_event": 27418.0,
+   "events_per_s": 4.760498241573807,
+   "peak_gpu_memory_gb": 3.357461504,
+   "dz_vs_ref_median_mm": 0.000446319580078125,
+   "dz_vs_ref_p99_mm": 0.04259806498885155,
+   "share_dz_vs_ref_above_0p1mm": 0.003277431973463373,
+   "within_0p5mm_all": 0.6351213839220817,
+   "checkpoint": "outputs/trackml_model_d64_e40/best.pt",
+   "d": 64,
+   "n_params": 243616,
+   "graph_pt_min": 0.2
+  },
+  {
+   "checkpoint": "outputs/trackml_model_d64_e40/best.pt",
+   "variant": "gpu-fp16-compile",
+   "error": "TritonMissing: Cannot find a working triton installation. Either the package is not installed or it is too old. More information on installing Triton can be found at: https://github.com/triton-lang/triton\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n"
   }
  ]
 }
