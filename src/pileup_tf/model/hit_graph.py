@@ -126,12 +126,16 @@ class HitCollisionModel(nn.Module):
         return mu, log_sigma.clamp(-4.0, 4.0), noise
 
 
-def loss_fn(mu, log_sigma, noise_logit, z_true, is_noise, huber_mm: float = 0.5):
+def loss_fn(mu, log_sigma, noise_logit, z_true, is_noise, huber_mm: float = 0.5, mask=None):
     """Position: Huber loss on the collision z (in units of huber_mm), so the push on
     the estimate does not fade when the predicted uncertainty grows. Uncertainty:
     Gaussian negative log-likelihood with the estimate held fixed. Noise: binary
-    cross-entropy. Hits without a target only enter the noise term."""
+    cross-entropy. Hits without a target only enter the noise term. With mask, only
+    those hits enter the loss (e.g. the core of a sector, not its margin)."""
     target = torch.isfinite(z_true) & ~is_noise
+    if mask is not None:
+        target = target & mask
+        noise_logit, is_noise = noise_logit[mask], is_noise[mask]
     err = z_true[target] - mu[target]
     pos = nn.functional.huber_loss(err / huber_mm, torch.zeros_like(err), delta=1.0)
     ls = log_sigma[target]
@@ -143,3 +147,18 @@ def loss_fn(mu, log_sigma, noise_logit, z_true, is_noise, huber_mm: float = 0.5)
 
 def to_torch(graph: dict, device) -> dict[str, torch.Tensor]:
     return {k: torch.from_numpy(v).to(device) for k, v in graph.items()}
+
+
+def phi_sector(graph: dict, phi: torch.Tensor, centre: float, half_width: float, margin: float):
+    """Subgraph of the hits within half_width + margin of centre in azimuth (torch graph
+    from to_torch). Returns the subgraph, the kept hits (bool, all hits) and the core
+    (bool, kept hits: within half_width), so a loss can skip the margin hits, whose
+    neighbourhood is cut off. Training on sectors bounds the memory of a step."""
+    dphi = torch.remainder(phi - centre + math.pi, 2 * math.pi) - math.pi
+    keep = dphi.abs() < half_width + margin
+    new_id = torch.full(keep.shape, -1, dtype=graph["src"].dtype, device=keep.device)
+    new_id[keep] = torch.arange(int(keep.sum()), device=keep.device)
+    ek = keep[graph["src"]] & keep[graph["dst"]]
+    sub = {"nodes": graph["nodes"][keep], "edges": graph["edges"][ek], "src": new_id[graph["src"][ek]],
+           "dst": new_id[graph["dst"][ek]], "z0": graph["z0"][ek]}
+    return sub, keep, (dphi.abs() < half_width)[keep]

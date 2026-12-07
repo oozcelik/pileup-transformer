@@ -1,9 +1,12 @@
+import math
+
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
 
-from pileup_tf.model.hit_graph import HitCollisionModel, build_graph, loss_fn, scatter_softmax, to_torch  # noqa: E402
+from pileup_tf.model.hit_graph import (HitCollisionModel, build_graph, loss_fn, phi_sector,  # noqa: E402
+                                      scatter_softmax, to_torch)
 
 
 def _two_tracks():
@@ -42,3 +45,26 @@ def test_uniform_trust_gives_mean_partner_z0():
     torch.testing.assert_close(mu, torch.tensor([3.0] * 4 + [-7.0] * 4), atol=1e-4, rtol=0)
     loss, parts = loss_fn(mu, log_sigma, noise, torch.tensor([3.0] * 4 + [-7.0] * 4), torch.zeros(8, dtype=torch.bool))
     assert parts["nll"] < 1e-6 and torch.isfinite(loss)
+
+
+def test_phi_sector_keeps_one_track_and_its_edges():
+    arr = _two_tracks()
+    g = to_torch(build_graph(arr), "cpu")
+    sub, keep, core = phi_sector(g, torch.from_numpy(arr["phi"]), centre=0.5, half_width=0.2, margin=0.1)
+    assert keep.tolist() == [True] * 4 + [False] * 4  # the track at phi 0.4, not the one at -2.0
+    assert core.tolist() == [True] * 4
+    assert sub["src"].numel() == 10 and int(sub["src"].max()) < 4 and int(sub["dst"].min()) >= 0
+    np.testing.assert_allclose(sub["z0"].numpy(), 3.0, atol=1e-4)
+    # wrap-around: a sector centred at pi reaches -pi + 0.1
+    three = {"nodes": torch.zeros(3, 8), "edges": torch.zeros(0, 6), "src": torch.zeros(0, dtype=torch.int64),
+             "dst": torch.zeros(0, dtype=torch.int64), "z0": torch.zeros(0)}
+    _, keep, core = phi_sector(three, torch.tensor([3.1, -3.1, 0.0]), centre=math.pi, half_width=0.2, margin=0.0)
+    assert keep.tolist() == [True, True, False]
+
+
+def test_loss_mask_ignores_margin_hits():
+    mu, ls, nz = torch.zeros(4), torch.zeros(4), torch.zeros(4)
+    z = torch.tensor([0.0, 0.0, 50.0, 50.0])
+    noise = torch.zeros(4, dtype=torch.bool)
+    _, masked = loss_fn(mu, ls, nz, z, noise, mask=torch.tensor([True, True, False, False]))
+    assert masked["pos"] == 0.0

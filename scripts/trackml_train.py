@@ -11,19 +11,25 @@ The graph joins hits whose bend fits pT >= --graph-pt-min. Hits of tracks below
 it get no edge to their own track-mates, so their z cannot be found: 0.5 GeV
 leaves ~38% of pT < 0.5 GeV hits with a usable edge, 0.2 GeV ~71% (2.4x the edges).
 
+Memory: with --sectors N each training step sees one azimuth sector (2 pi / N wide,
+plus --sector-margin on each side as context, not in the loss), so a step needs
+roughly (1/N + margin/pi) of the memory. Validation runs on full events. On the
+10 GB SWAN GPU slice at 0.2 GeV: d=32 fits with --sectors 1; d=48/64 need --sectors 4.
+
   python scripts/trackml_train.py --data /eos/user/o/oozcelik/pileup-transformer/data/trackml_prepared \
       --out outputs/trackml_model --epochs 20
 """
 
 import argparse
 import json
+import math
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from pileup_tf.model.hit_graph import HitCollisionModel, build_graph, loss_fn, to_torch
+from pileup_tf.model.hit_graph import HitCollisionModel, build_graph, loss_fn, phi_sector, to_torch
 
 FIELDS = ("x", "y", "z", "r", "phi", "layer", "z_coll", "noise", "pt", "hard")
 
@@ -81,6 +87,8 @@ def main():
                     help="join hits whose bend fits pT >= this (GeV); lower finds low-pT tracks, costs edges")
     ap.add_argument("--grad-checkpoint", action=argparse.BooleanOptionalAction, default=True,
                     help="recompute activations in the backward pass: half the GPU memory, ~30%% slower")
+    ap.add_argument("--sectors", type=int, default=1, help="train on this many azimuth sectors per event")
+    ap.add_argument("--sector-margin", type=float, default=0.3, help="context on each side of a sector (rad)")
     ap.add_argument("--max-train-events", type=int)
     ap.add_argument("--max-val-events", type=int)
     ap.add_argument("--device", default="auto")
@@ -107,7 +115,7 @@ def main():
     model.grad_checkpoint = args.grad_checkpoint
     n_params = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.epochs * len(train))
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.epochs * len(train) * args.sectors)
     best, history = -1.0, []
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -115,15 +123,23 @@ def main():
         for k in rng.permutation(len(train)):
             g, arr = train[k]
             t = to_torch(g, device)
-            mu, log_sigma, noise = model(t["nodes"], t["edges"], t["src"], t["dst"], t["z0"])
-            loss, _ = loss_fn(mu, log_sigma, noise, torch.from_numpy(arr["z_coll"]).to(device),
-                              torch.from_numpy(arr["noise"]).to(device))
-            opt.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step()
-            sched.step()
-            tr.append(float(loss.detach()))
+            z_true, is_noise = torch.from_numpy(arr["z_coll"]).to(device), torch.from_numpy(arr["noise"]).to(device)
+            phi = torch.from_numpy(arr["phi"]).to(device)
+            start = rng.uniform(0, 2 * math.pi)  # random sector boundaries for every event and epoch
+            for j in range(args.sectors):
+                if args.sectors == 1:
+                    sub, keep, core = t, slice(None), None
+                else:
+                    sub, keep, core = phi_sector(t, phi, start + 2 * math.pi * j / args.sectors,
+                                                 math.pi / args.sectors, args.sector_margin)
+                mu, log_sigma, noise = model(sub["nodes"], sub["edges"], sub["src"], sub["dst"], sub["z0"])
+                loss, _ = loss_fn(mu, log_sigma, noise, z_true[keep], is_noise[keep], mask=core)
+                opt.zero_grad()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                opt.step()
+                sched.step()
+                tr.append(float(loss.detach()))
         m = evaluate(model, val, device)
         m.update(epoch=epoch, train_loss=float(np.mean(tr)), seconds=round(time.time() - t0, 1))
         history.append(m)
