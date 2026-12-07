@@ -118,13 +118,19 @@ class HitCollisionModel(nn.Module):
         return mu, log_sigma.clamp(-4.0, 4.0), noise
 
 
-def loss_fn(mu, log_sigma, noise_logit, z_true, is_noise):
-    """Gaussian negative log-likelihood of the collision z (hits with a target) plus
-    binary cross-entropy for noise."""
+def loss_fn(mu, log_sigma, noise_logit, z_true, is_noise, huber_mm: float = 0.5):
+    """Position: Huber loss on the collision z (in units of huber_mm), so the push on
+    the estimate does not fade when the predicted uncertainty grows. Uncertainty:
+    Gaussian negative log-likelihood with the estimate held fixed. Noise: binary
+    cross-entropy. Hits without a target only enter the noise term."""
     target = torch.isfinite(z_true) & ~is_noise
-    nll = 0.5 * ((z_true[target] - mu[target]) / torch.exp(log_sigma[target])) ** 2 + log_sigma[target]
+    err = z_true[target] - mu[target]
+    pos = nn.functional.huber_loss(err / huber_mm, torch.zeros_like(err), delta=1.0)
+    ls = log_sigma[target]
+    nll = (0.5 * (err.detach() / torch.exp(ls)) ** 2 + ls).mean()
     bce = nn.functional.binary_cross_entropy_with_logits(noise_logit, is_noise.float())
-    return nll.mean() + bce, {"nll": float(nll.mean().detach()), "bce": float(bce.detach())}
+    parts = {"pos": float(pos.detach()), "nll": float(nll.detach()), "bce": float(bce.detach())}
+    return pos + nll + bce, parts
 
 
 def to_torch(graph: dict, device) -> dict[str, torch.Tensor]:
