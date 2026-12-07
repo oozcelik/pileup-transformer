@@ -1,14 +1,40 @@
 # pileup-transformer
 
-Time-aware track seeding at high pileup: a fully public toy forward tracker,
-a classic seeding baseline, and (next) a transformer that scores seeds and
-matches segments using hit positions and times.
+A small attention model that filters track-seed candidates in a particle detector,
+measured on CPU and GPU. It is built on a fully public toy detector and uses no
+experiment-internal code or data.
 
-## Status
-**Work in progress.** No transformer yet.
+At the LHC, each bunch crossing contains many simultaneous proton–proton collisions
+(*pileup*, μ). Track reconstruction starts with *seeding*: forming candidate
+segments from hits on three consecutive detector planes. As μ grows, the number of
+candidate combinations explodes, and so does the processing time per event. This
+project asks whether a learned filter can remove fake candidates early, cheaply
+enough to pay for its own run time, at μ = 40 (the High-Luminosity LHC regime).
 
-**Milestone 1: done.** Toy generator plus classic baseline, with an
-efficiency, ghost-rate and timing harness.
+**Status: work in progress.** The toy detector and tuned baseline (M1) are done, and so
+is the CPU/GPU timing check (M2b). Training the model (M2) is next.
+
+## Results so far
+![Seeding time per event and filter cost, CPU vs GPU](docs/bench_timing_mu40.png)
+
+- **A fair baseline.** The classic seeding windows are tuned per μ to 99% efficiency
+  on a separate sample. At μ = 40 the tuned seeder takes about 85 ms/event on one CPU core.
+- **Headroom, measured with a perfect (truth) filter.** Wider windows recover
+  low-momentum tracks. The classic algorithm, however, then drowns in fake candidates:
+  its time grows from 85 to 267 ms, and its efficiency collapses at very wide windows.
+  Removing every fake raises efficiency from 98.93% to 99.29% ± 0.09% and cuts ghost
+  tracks 2.6×. That is the ceiling for any learned filter here.
+- **Does a filter pay for its own run time?** On a GPU (a ~2/7 slice of an A100), a
+  20k-parameter local-attention model costs **2.5 ms/event**, copies included. Classic
+  seeding plus this filter at the wider windows then takes **87 ms, the same as tuned
+  classic**. On one CPU core the same model costs about 110 ms, so it pays off only at
+  the widest windows. A 141k-parameter model costs 14 ms on the GPU.
+- **Not shown yet:** the model is untrained, so these are timing results only. Whether a
+  trained 20k model reaches the perfect-filter gain is the M2 question.
+
+Built with Python, NumPy and PyTorch (CPU and CUDA), on CERN SWAN GPUs. Every result
+comes from a script in `scripts/`, with seeded, non-overlapping event samples and
+68% intervals. Raw numbers are in `docs/bench/` and `configs/tuned/`.
 
 ## Tuned baseline: what it shows
 ![Tuned classic baseline vs pileup](docs/baseline_scan_tuned_eff99.png)
@@ -112,9 +138,11 @@ seeds are therefore independent:
    matching and the same 68% Clopper–Pearson intervals.
 
 ## Roadmap
-- **M2:** a local-attention transformer that filters triplets, with and without time.
+- **M1 (done):** toy detector, classic baseline tuned per μ, metrics harness.
+- **M2b timing check (done):** untrained-model timing on CPU and GPU (`scripts/bench_filter.py`,
+  `notebooks/bench_filter_swan.ipynb`); a GPU port of the classic seeder is still to do.
+- **M2 (next):** train the local-attention filter, with and without hit time.
   Compare it with the tuned baseline at equal efficiency.
-- **M2b:** CPU/GPU benchmark (spec below).
 - **M3:** compress the model (int8 or distilled) and measure latency on an Apple M4 (MLX / Core ML).
 - **M4:** cross-attention matching between vertex-region and downstream segments.
 

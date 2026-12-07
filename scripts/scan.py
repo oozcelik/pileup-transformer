@@ -22,10 +22,7 @@ import yaml  # noqa: E402
 from pileup_tf.config import Seeding, load_config  # noqa: E402
 from pileup_tf.evaluate import run_classic, series_label, timing_variants  # noqa: E402
 from pileup_tf.generator import generate_events  # noqa: E402
-
-# categorical slots 1-4 (validated light palette); markers give a second channel
-SERIES_STYLE = [("#2a78d6", "o"), ("#eb6834", "s"), ("#1baf7a", "^"), ("#eda100", "D")]
-INK, INK_MUTED, GRID = "#1f1f1e", "#6b6a64", "#e4e3de"
+from pileup_tf.plotting import INK, RC, SERIES_STYLE, style_axes  # noqa: E402
 
 
 def tuned_seeding(tuned, mu, sigma_t):
@@ -77,8 +74,7 @@ def plot(rows, path):
         ("doublets_kept_per_event", "Doublets passing cuts / event", True),
         ("ms_per_event", "Seeding time / event [ms]", True),
     ]
-    plt.rcParams.update({"font.size": 10, "axes.edgecolor": INK_MUTED, "axes.labelcolor": INK,
-                         "xtick.color": INK_MUTED, "ytick.color": INK_MUTED, "text.color": INK})
+    plt.rcParams.update(RC)
     fig, axes = plt.subplots(2, 2, figsize=(10, 7.5), constrained_layout=True)
     for ax, (key, title, log) in zip(axes.flat, panels):
         for k, name in enumerate(series):
@@ -98,10 +94,7 @@ def plot(rows, path):
         ax.set_xlabel("μ (collisions per crossing)")
         if log:
             ax.set_yscale("log")
-        ax.grid(True, color=GRID, linewidth=0.8)
-        ax.set_axisbelow(True)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
+        style_axes(ax)
     handles, labels = axes.flat[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside upper center", ncol=len(series), frameon=False)
     fig.savefig(path, dpi=150)
