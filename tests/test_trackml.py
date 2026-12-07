@@ -33,3 +33,19 @@ def test_hard_scatter_z_and_keep_mask():
     assert abs(hard_scatter_z(z0, pt)) < 0.1
     keep = keep_mask(6, np.array([0, 1, 2]), np.array([3, 4, 5]), np.array([0.0, 5.0, 0.3]), 0.0, 0.5)
     np.testing.assert_array_equal(keep, [True, False, True, True, False, True])
+
+
+def test_hit_arrays_targets_and_selection():
+    from pileup_tf.trackml import hit_arrays
+
+    h = pd.DataFrame({
+        "x": [30.0, 70.0, 100.0, 31.0], "y": [1.0, 2.0, 3.0, 4.0], "z": [5.0, 6.0, 7.0, 8.0],
+        "r": [30.0, 70.0, 100.0, 31.3], "phi": [0.0, 0.1, 0.2, 0.3],
+        "volume_id": [8, 8, 9, 8], "layer_id": [2, 4, 2, 2],
+        "collision": [1, 5, 1, -1], "hard": [True, False, True, False], "pt": [3.0, 0.7, 3.0, np.nan],
+    })
+    a = hit_arrays(h, pd.Series({1: -0.5, 5: 4.0}))
+    assert len(a["x"]) == 3  # the endcap hit (volume 9) is not a barrel hit
+    np.testing.assert_array_equal(a["layer"], [0, 1, 0])
+    np.testing.assert_allclose(a["z_coll"][:2], [-0.5, 4.0])
+    assert np.isnan(a["z_coll"][2]) and a["noise"][2] and not a["noise"][0]

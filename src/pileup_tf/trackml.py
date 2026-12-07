@@ -61,6 +61,28 @@ def load_event(data_dir, event: str) -> pd.DataFrame:
     return h
 
 
+def hit_arrays(h: pd.DataFrame, collision_z: pd.Series, volume=BARREL_PIXEL_VOLUME,
+               layers=BARREL_PIXEL_LAYERS) -> dict[str, np.ndarray]:
+    """Per-hit model inputs and truth for one event (hits of the given volume and layers).
+    collision_z: true z of each collision, indexed by collision ID.
+    Inputs: x, y, z, r, phi (mm, rad) and layer (0..len(layers)-1).
+    Truth: z_coll (true z of the hit's collision; nan for noise), collision (-1 for noise),
+    noise, hard, pt (of the particle; nan for noise)."""
+    sel = (h.volume_id == volume) & h.layer_id.isin(layers)
+    s = h[sel]
+    coll = s.collision.to_numpy()
+    return {
+        "x": s.x.to_numpy(np.float32), "y": s.y.to_numpy(np.float32), "z": s.z.to_numpy(np.float32),
+        "r": s.r.to_numpy(np.float32), "phi": s.phi.to_numpy(np.float32),
+        "layer": np.searchsorted(np.asarray(layers), s.layer_id.to_numpy()).astype(np.int8),
+        "z_coll": collision_z.reindex(coll).to_numpy(np.float32),
+        "collision": coll.astype(np.int32),
+        "noise": coll < 0,
+        "hard": s.hard.to_numpy(),
+        "pt": s.pt.to_numpy(np.float32),
+    }
+
+
 def layer_pairs(h: pd.DataFrame, pt_min: float = 0.5, z0_max: float = 50.0,
                 layers=BARREL_PIXEL_LAYERS, volume=BARREL_PIXEL_VOLUME, skip: bool = True):
     """Hit pairs on neighbouring barrel layers (and one-layer skips, for missing hits).
