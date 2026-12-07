@@ -32,6 +32,7 @@ class SeedingResult:
     n_doublets_kept: int  # doublets passing pointing (and time) cuts
     n_triplets: int  # triplets accepted
     n_candidates: int  # followed candidates before clean-up
+    triplets: np.ndarray  # (n_triplets, 3) accepted triplets as hit indices
 
 
 def window_pairs(sorted_vals: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -111,8 +112,9 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
 
     h1, h2, h3, first, resid = (np.concatenate(s) for s in zip(*seeds))
     n_triplets = nc = h1.size
+    triplets = np.stack([h1, h2, h3], axis=1)
     if nc == 0:
-        return SeedingResult([], n_doublets, n_doublets_kept, 0, 0)
+        return SeedingResult([], n_doublets, n_doublets_kept, 0, 0, triplets)
 
     # --- forward following -----------------------------------------------
     cand = np.full((nc, n_planes), -1, dtype=np.int64)
@@ -165,4 +167,4 @@ def find_tracks(x, y, z, t, plane, plane_z, cfg: Seeding, sigma_t: float = 0.0,
             continue
         used[h] = True
         tracks.append(h)
-    return SeedingResult(tracks, n_doublets, n_doublets_kept, n_triplets, nc)
+    return SeedingResult(tracks, n_doublets, n_doublets_kept, n_triplets, nc, triplets)

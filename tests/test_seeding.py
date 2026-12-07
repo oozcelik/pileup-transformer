@@ -31,14 +31,46 @@ def test_low_pileup_baseline_sanity():
     assert s["ghost_rate"]["value"] < 0.02
 
 
-def test_time_cut_reduces_combinatorics_at_high_pileup():
+def _high_pileup_sample(mu=20, sigma_t=0.020):
     cfg = Config()
-    cfg.physics.mu = 20
-    cfg.response.sigma_t = 0.020
-    t = generate_events(cfg, 5)
+    cfg.physics.mu = mu
+    cfg.response.sigma_t = sigma_t
+    return cfg, generate_events(cfg, 5)
+
+
+def test_time_cut_at_doublet_stage_is_modest():
+    """The azimuth + beamline-pointing cuts already leave mostly genuine doublets
+    (at mu = 20: ~5000 kept for ~520 reconstructible particles x ~10 plane pairs).
+    The time cut can only remove the small cross-collision remainder, so the
+    kept-doublet count drops by roughly 20 %, not more, and efficiency is untouched."""
+    cfg, t = _high_pileup_sample()
     off = run_classic(t, cfg, use_time=False)
     on = run_classic(t, cfg, use_time=True)
-    # after the pointing cut most doublets are already genuine, so the gain here is modest
-    assert on["doublets_kept_per_event"] < 0.9 * off["doublets_kept_per_event"]
-    assert on["triplets_per_event"] < off["triplets_per_event"]
+    assert 0.6 * off["doublets_kept_per_event"] < on["doublets_kept_per_event"] < 0.9 * off["doublets_kept_per_event"]
     assert on["efficiency"]["value"] > off["efficiency"]["value"] - 0.01
+
+
+def _true_and_fake_triplets(cfg, tables, use_time):
+    n_a = len(cfg.geometry.vertex.z)
+    hits = tables["hits"]
+    n_true = n_fake = 0
+    for _, e in hits[hits.plane < n_a].groupby("event_id"):
+        res = find_tracks(e.x.to_numpy(), e.y.to_numpy(), e.z.to_numpy(), e.t.to_numpy(), e.plane.to_numpy(),
+                          cfg.geometry.vertex.z, cfg.seeding, cfg.response.sigma_t, use_time)
+        pid = e.particle_id.to_numpy()[res.triplets]
+        true = (pid[:, 0] >= 0) & (pid[:, 0] == pid[:, 1]) & (pid[:, 1] == pid[:, 2])
+        n_true += int(true.sum())
+        n_fake += int((~true).sum())
+    return n_true, n_fake
+
+
+def test_time_cut_rejects_fake_triplets():
+    """Fake triplets mostly combine hits from different collisions, whose times
+    differ by ~sqrt(2) x 180 ps, far outside the 3 sqrt(2) x 20 ps window; genuine
+    triplets share one production time. So at 20 ps the cut should remove most
+    fakes (measured: ~78 %) while keeping essentially all true triplets."""
+    cfg, t = _high_pileup_sample()
+    true_off, fake_off = _true_and_fake_triplets(cfg, t, use_time=False)
+    true_on, fake_on = _true_and_fake_triplets(cfg, t, use_time=True)
+    assert fake_on < 0.4 * fake_off
+    assert true_on > 0.99 * true_off
