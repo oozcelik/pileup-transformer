@@ -1,0 +1,442 @@
+target_efficiency: 0.99
+tuning_seed: 1000
+grid:
+  tol_xy:
+  - 0.08
+  - 0.12
+  - 0.16
+  - 0.2
+  - 0.3
+  - 0.4
+  dphi_max:
+  - 0.003
+  - 0.005
+  - 0.0075
+  - 0.01
+  - 0.015
+  - 0.02
+base_config: null
+settings:
+- mu: 1.0
+  sigma_t: null
+  time_cut: false
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.3
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 384
+    efficiency: 0.99071
+    ghost_rate: 0.00032
+    triplets_per_event: 161.8
+    ms_per_event: 4.34
+- mu: 1.0
+  sigma_t: 0.02
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.3
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 384
+    efficiency: 0.9905
+    ghost_rate: 0.0
+    triplets_per_event: 160.8
+    ms_per_event: 4.61
+- mu: 1.0
+  sigma_t: 0.04
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.3
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 384
+    efficiency: 0.9904
+    ghost_rate: 0.00011
+    triplets_per_event: 160.9
+    ms_per_event: 4.63
+- mu: 1.0
+  sigma_t: 0.08
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.3
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 384
+    efficiency: 0.99019
+    ghost_rate: 0.00021
+    triplets_per_event: 161.1
+    ms_per_event: 4.97
+- mu: 5.0
+  sigma_t: null
+  time_cut: false
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.3
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 77
+    efficiency: 0.99022
+    ghost_rate: 0.0002
+    triplets_per_event: 852.8
+    ms_per_event: 11.1
+- mu: 5.0
+  sigma_t: 0.02
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.3
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 77
+    efficiency: 0.99022
+    ghost_rate: 0.0001
+    triplets_per_event: 840.3
+    ms_per_event: 11.81
+- mu: 5.0
+  sigma_t: 0.04
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.3
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 77
+    efficiency: 0.99022
+    ghost_rate: 0.0001
+    triplets_per_event: 842.1
+    ms_per_event: 11.73
+- mu: 5.0
+  sigma_t: 0.08
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.3
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 77
+    efficiency: 0.99022
+    ghost_rate: 0.0001
+    triplets_per_event: 844.8
+    ms_per_event: 11.2
+- mu: 10.0
+  sigma_t: null
+  time_cut: false
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.2
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 39
+    efficiency: 0.99043
+    ghost_rate: 0.00054
+    triplets_per_event: 1874.9
+    ms_per_event: 19.88
+- mu: 10.0
+  sigma_t: 0.02
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.2
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 39
+    efficiency: 0.99079
+    ghost_rate: 9.0e-05
+    triplets_per_event: 1843.0
+    ms_per_event: 20.39
+- mu: 10.0
+  sigma_t: 0.04
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.2
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 39
+    efficiency: 0.9907
+    ghost_rate: 0.00018
+    triplets_per_event: 1849.7
+    ms_per_event: 20.64
+- mu: 10.0
+  sigma_t: 0.08
+  time_cut: true
+  seeding:
+    dphi_max: 0.003
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.2
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: true
+    n_events: 39
+    efficiency: 0.99052
+    ghost_rate: 0.00036
+    triplets_per_event: 1859.2
+    ms_per_event: 20.33
+- mu: 20.0
+  sigma_t: null
+  time_cut: false
+  seeding:
+    dphi_max: 0.005
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.16
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: false
+    n_events: 20
+    efficiency: 0.99147
+    ghost_rate: 0.00096
+    triplets_per_event: 3706.6
+    ms_per_event: 35.19
+- mu: 20.0
+  sigma_t: 0.02
+  time_cut: true
+  seeding:
+    dphi_max: 0.005
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.16
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: false
+    n_events: 20
+    efficiency: 0.99205
+    ghost_rate: 0.00019
+    triplets_per_event: 3613.7
+    ms_per_event: 37.13
+- mu: 20.0
+  sigma_t: 0.04
+  time_cut: true
+  seeding:
+    dphi_max: 0.005
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.16
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: false
+    n_events: 20
+    efficiency: 0.99195
+    ghost_rate: 0.00029
+    triplets_per_event: 3630.0
+    ms_per_event: 48.63
+- mu: 20.0
+  sigma_t: 0.08
+  time_cut: true
+  seeding:
+    dphi_max: 0.005
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.16
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: false
+    n_events: 20
+    efficiency: 0.99167
+    ghost_rate: 0.00048
+    triplets_per_event: 3659.0
+    ms_per_event: 34.59
+- mu: 40.0
+  sigma_t: null
+  time_cut: false
+  seeding:
+    dphi_max: 0.005
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.2
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: false
+    n_events: 20
+    efficiency: 0.99101
+    ghost_rate: 0.00205
+    triplets_per_event: 8230.5
+    ms_per_event: 86.1
+- mu: 40.0
+  sigma_t: 0.02
+  time_cut: true
+  seeding:
+    dphi_max: 0.005
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.16
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: false
+    n_events: 20
+    efficiency: 0.99087
+    ghost_rate: 0.00046
+    triplets_per_event: 7682.9
+    ms_per_event: 71.14
+- mu: 40.0
+  sigma_t: 0.04
+  time_cut: true
+  seeding:
+    dphi_max: 0.005
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.16
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: false
+    n_events: 20
+    efficiency: 0.99078
+    ghost_rate: 0.00055
+    triplets_per_event: 7760.4
+    ms_per_event: 75.04
+- mu: 40.0
+  sigma_t: 0.08
+  time_cut: true
+  seeding:
+    dphi_max: 0.005
+    r_slope_min: 0.005
+    r_slope_max: 0.4
+    z0_max: 200.0
+    tol_xy: 0.16
+    time_cut_nsigma: 3.0
+    max_miss: 1
+    min_hits: 3
+    max_shared_frac: 0.3
+  tuning:
+    target_reached: true
+    at_grid_edge: false
+    n_events: 20
+    efficiency: 0.99046
+    ghost_rate: 0.00091
+    triplets_per_event: 7870.4
+    ms_per_event: 75.85
+edge_check: 'mu = 1, 5, 10 chose the smallest dphi_max (0.003, at_grid_edge: true).
+  Checked one step tighter (dphi_max = 0.002, tol_xy 0.2/0.3): efficiency drops to
+  0.981-0.982 for all three, below the 0.99 target, so 0.003 is the constrained optimum.'
