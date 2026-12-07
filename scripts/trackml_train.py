@@ -3,8 +3,13 @@
 Reads train.npz / val.npz from scripts/trackml_export.py, builds the hit-pair
 graph of every event once, trains one event per step, and evaluates the
 validation events after each epoch. The checkpoint with the best validation
-score (share of pT > 1 GeV hits whose estimated collision z is within 0.5 mm of
-the truth) is kept.
+score (share of all real hits, any pT, whose estimated collision z is within
+0.5 mm of the truth) is kept. The log also has the pT > 1 GeV share
+("within_0p5mm", as in earlier runs) and the share per pT bin.
+
+The graph joins hits whose bend fits pT >= --graph-pt-min. Hits of tracks below
+it get no edge to their own track-mates, so their z cannot be found: 0.5 GeV
+leaves ~38% of pT < 0.5 GeV hits with a usable edge, 0.2 GeV ~71% (2.4x the edges).
 
   python scripts/trackml_train.py --data /eos/user/o/oozcelik/pileup-transformer/data/trackml_prepared \
       --out outputs/trackml_model --epochs 20
@@ -23,7 +28,10 @@ from pileup_tf.model.hit_graph import HitCollisionModel, build_graph, loss_fn, t
 FIELDS = ("x", "y", "z", "r", "phi", "layer", "z_coll", "noise", "pt", "hard")
 
 
-def load_split(path, max_events=None):
+PT_BINS = [0.0, 0.5, 1.0, 2.0, np.inf]
+
+
+def load_split(path, max_events=None, graph_pt_min=0.5):
     """One (graph, truth) pair per event, graphs built once (numpy)."""
     d = np.load(path)
     off = d["event_offsets"]
@@ -32,13 +40,13 @@ def load_split(path, max_events=None):
     for k in range(n):
         s = slice(off[k], off[k + 1])
         arr = {f: d[f][s] for f in FIELDS}
-        events.append((build_graph(arr), arr))
+        events.append((build_graph(arr, pt_min=graph_pt_min), arr))
     return events
 
 
 def evaluate(model, events, device):
     model.eval()
-    errs, losses = [], []
+    errs, pts, losses = [], [], []
     with torch.inference_mode():
         for g, arr in events:
             t = to_torch(g, device)
@@ -46,11 +54,18 @@ def evaluate(model, events, device):
             z_true = torch.from_numpy(arr["z_coll"]).to(device)
             loss, _ = loss_fn(mu, log_sigma, noise, z_true, torch.from_numpy(arr["noise"]).to(device))
             losses.append(float(loss))
-            sel = np.isfinite(arr["z_coll"]) & (arr["pt"] > 1.0)
+            sel = np.isfinite(arr["z_coll"])
             errs.append(np.abs(mu.cpu().numpy()[sel] - arr["z_coll"][sel]))
-    e = np.concatenate(errs)
-    return {"loss": float(np.mean(losses)), "within_0p5mm": float(np.mean(e < 0.5)),
-            "within_0p2mm": float(np.mean(e < 0.2)), "median_err_mm": float(np.median(e))}
+            pts.append(arr["pt"][sel])
+    e_all, pt = np.concatenate(errs), np.concatenate(pts)
+    e = e_all[pt > 1.0]
+    m = {"loss": float(np.mean(losses)), "within_0p5mm": float(np.mean(e < 0.5)),
+         "within_0p2mm": float(np.mean(e < 0.2)), "median_err_mm": float(np.median(e)),
+         "within_0p5mm_all": float(np.mean(e_all < 0.5)), "median_err_mm_all": float(np.median(e_all))}
+    for lo, hi in zip(PT_BINS[:-1], PT_BINS[1:]):
+        b = (pt >= lo) & (pt < hi)
+        m[f"within_0p5mm_pt_{lo:g}-{hi:g}"] = float(np.mean(e_all[b] < 0.5)) if b.any() else None
+    return m
 
 
 def main():
@@ -62,6 +77,8 @@ def main():
     ap.add_argument("--d", type=int, default=32)
     ap.add_argument("--blocks", type=int, default=3)
     ap.add_argument("--heads", type=int, default=2)
+    ap.add_argument("--graph-pt-min", type=float, default=0.2,
+                    help="join hits whose bend fits pT >= this (GeV); lower finds low-pT tracks, costs edges")
     ap.add_argument("--max-train-events", type=int)
     ap.add_argument("--max-val-events", type=int)
     ap.add_argument("--device", default="auto")
@@ -78,10 +95,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()
-    train = load_split(Path(args.data) / "train.npz", args.max_train_events)
-    val = load_split(Path(args.data) / "val.npz", args.max_val_events)
-    print(f"{len(train)} train / {len(val)} val events, graphs built in {time.time() - t0:.0f} s, device {device}",
-          flush=True)
+    train = load_split(Path(args.data) / "train.npz", args.max_train_events, args.graph_pt_min)
+    val = load_split(Path(args.data) / "val.npz", args.max_val_events, args.graph_pt_min)
+    n_edges = np.mean([len(g["src"]) for g, _ in train])
+    print(f"{len(train)} train / {len(val)} val events, graphs built in {time.time() - t0:.0f} s "
+          f"(pT >= {args.graph_pt_min:g} GeV, {n_edges / 1e6:.2f} M edges/event), device {device}", flush=True)
 
     model = HitCollisionModel(args.d, args.blocks, args.heads).to(device)
     n_params = sum(p.numel() for p in model.parameters())
@@ -107,13 +125,13 @@ def main():
         m.update(epoch=epoch, train_loss=float(np.mean(tr)), seconds=round(time.time() - t0, 1))
         history.append(m)
         print(json.dumps(m), flush=True)
-        if m["within_0p5mm"] > best:
-            best = m["within_0p5mm"]
+        if m["within_0p5mm_all"] > best:
+            best = m["within_0p5mm_all"]
             torch.save({"state_dict": model.state_dict(), "args": vars(args), "n_params": n_params,
                         "epoch": epoch, "val": m}, out / "best.pt")
     (out / "history.json").write_text(json.dumps({"args": vars(args), "n_params": n_params, "history": history},
                                                  indent=1))
-    print(f"best validation share within 0.5 mm: {best:.3f} -> {out / 'best.pt'}")
+    print(f"best validation share within 0.5 mm (all hits): {best:.3f} -> {out / 'best.pt'}")
 
 
 if __name__ == "__main__":

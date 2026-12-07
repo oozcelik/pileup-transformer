@@ -70,10 +70,12 @@ class ModelPredictor:
         a = ckpt["args"]
         self.model = HitCollisionModel(a["d"], a["blocks"], a["heads"]).to(device).eval()
         self.model.load_state_dict(ckpt["state_dict"])
-        self.device, self.info = device, {"epoch": ckpt["epoch"], "val": ckpt["val"], "n_params": ckpt["n_params"]}
+        self.graph_pt_min = a.get("graph_pt_min", 0.5)  # rebuild the graph the model was trained on
+        self.device, self.info = device, {"epoch": ckpt["epoch"], "val": ckpt["val"], "n_params": ckpt["n_params"],
+                                          "graph_pt_min": self.graph_pt_min}
 
     def __call__(self, arrays):
-        t = self.to_torch(self.build_graph(arrays), self.device)
+        t = self.to_torch(self.build_graph(arrays, pt_min=self.graph_pt_min), self.device)
         with self.torch.inference_mode():
             mu, _, noise = self.model(t["nodes"], t["edges"], t["src"], t["dst"], t["z0"])
         return mu.cpu().numpy(), self.torch.sigmoid(noise).cpu().numpy()
