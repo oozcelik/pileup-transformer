@@ -1,0 +1,132 @@
+{
+ "device": "Tesla T4",
+ "torch": "2.11.0",
+ "args": {
+  "data": "/eos/user/o/oozcelik/pileup-transformer/data/trackml_prepared",
+  "split": "test",
+  "checkpoint": [
+   "models/trackml_d64_e40/best.pt"
+  ],
+  "variants": [
+   "numpy-fp32",
+   "gpu-fp32",
+   "gpu-fp16",
+   "gpu-fp16-compile"
+  ],
+  "device": "auto",
+  "max_events": null,
+  "warmup": 5,
+  "repeats": 3,
+  "out_json": "docs/bench/trackml_speed_t4.json"
+ },
+ "results": [
+  {
+   "variant": "numpy-fp32",
+   "graph": "numpy",
+   "block_dtype": "float32",
+   "compiled": false,
+   "warmup_s": 10.250408235937357,
+   "graph_ms": {
+    "median_ms": 800.1238307915628,
+    "p90_ms": 909.7756989300251,
+    "mean_ms": 769.540702101464
+   },
+   "model_ms": {
+    "median_ms": 412.4077088199556,
+    "p90_ms": 462.362285843119,
+    "mean_ms": 391.81749768451687
+   },
+   "total_ms": {
+    "median_ms": 1220.8525959867984,
+    "p90_ms": 1372.407107660547,
+    "mean_ms": 1161.610154993832
+   },
+   "edges_per_event": 1264766.9333333333,
+   "hits_per_event": 27418.0,
+   "events_per_s": 0.8608740167266443,
+   "peak_gpu_memory_gb": 6.616807424,
+   "reference": true,
+   "dz_vs_ref_median_mm": 0.0,
+   "dz_vs_ref_p99_mm": 0.0,
+   "share_dz_vs_ref_above_0p1mm": 0.0,
+   "within_0p5mm_all": 0.6350843806578652,
+   "checkpoint": "models/trackml_d64_e40/best.pt",
+   "d": 64,
+   "n_params": 243616,
+   "graph_pt_min": 0.2
+  },
+  {
+   "variant": "gpu-fp32",
+   "graph": "torch",
+   "block_dtype": "float32",
+   "compiled": false,
+   "warmup_s": 7.519263023976237,
+   "graph_ms": {
+    "median_ms": 31.234344933182,
+    "p90_ms": 34.72245242446661,
+    "mean_ms": 30.303851375356317
+   },
+   "model_ms": {
+    "median_ms": 431.36597983539104,
+    "p90_ms": 488.60204303637147,
+    "mean_ms": 410.73142159212796
+   },
+   "total_ms": {
+    "median_ms": 463.0674459040165,
+    "p90_ms": 523.6380467191339,
+    "mean_ms": 441.31470872089267
+   },
+   "edges_per_event": 1264766.9333333333,
+   "hits_per_event": 27418.0,
+   "events_per_s": 2.265956652336383,
+   "peak_gpu_memory_gb": 6.61627136,
+   "dz_vs_ref_median_mm": 4.76837158203125e-07,
+   "dz_vs_ref_p99_mm": 9.059906005859375e-06,
+   "share_dz_vs_ref_above_0p1mm": 0.0,
+   "within_0p5mm_all": 0.6350843806578652,
+   "checkpoint": "models/trackml_d64_e40/best.pt",
+   "d": 64,
+   "n_params": 243616,
+   "graph_pt_min": 0.2
+  },
+  {
+   "variant": "gpu-fp16",
+   "graph": "torch",
+   "block_dtype": "float16",
+   "compiled": false,
+   "warmup_s": 1.9556705160066485,
+   "graph_ms": {
+    "median_ms": 31.41735401004553,
+    "p90_ms": 35.31931480392814,
+    "mean_ms": 31.22252739655475
+   },
+   "model_ms": {
+    "median_ms": 243.1900619994849,
+    "p90_ms": 275.76183932833374,
+    "mean_ms": 233.875418940766
+   },
+   "total_ms": {
+    "median_ms": 277.7211379725486,
+    "p90_ms": 311.4199634641409,
+    "mean_ms": 265.41789290495217
+   },
+   "edges_per_event": 1264766.9333333333,
+   "hits_per_event": 27418.0,
+   "events_per_s": 3.7676435038164757,
+   "peak_gpu_memory_gb": 3.357461504,
+   "dz_vs_ref_median_mm": 0.00044608116149902344,
+   "dz_vs_ref_p99_mm": 0.042374879121780396,
+   "share_dz_vs_ref_above_0p1mm": 0.003343509230992877,
+   "within_0p5mm_all": 0.6351345993735876,
+   "checkpoint": "models/trackml_d64_e40/best.pt",
+   "d": 64,
+   "n_params": 243616,
+   "graph_pt_min": 0.2
+  },
+  {
+   "checkpoint": "models/trackml_d64_e40/best.pt",
+   "variant": "gpu-fp16-compile",
+   "error": "TritonMissing: Cannot find a working triton installation. Either the package is not installed or it is too old. More information on installing Triton can be found at: https://github.com/triton-lang/triton\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n"
+  }
+ ]
+}
