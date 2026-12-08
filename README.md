@@ -12,6 +12,9 @@ experiment-internal code or data.
 Short versions: [study summary](docs/trackml_summary.md) ·
 [slides (PDF)](docs/presentation.pdf), also as [HTML with speaker notes](docs/presentation.html).
 
+Built with AI-assisted coding (Claude). I designed the experiments, chose the methods, and
+checked every result and test myself.
+
 ## Key result
 With a fixed budget of hits to track, how many of the interesting collision's hits
 survive? (TrackML, μ = 200, 15 held-out test events.)
