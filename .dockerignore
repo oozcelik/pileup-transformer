@@ -1,0 +1,15 @@
+# Files not sent to Docker when building (the "build context"). Smaller context,
+# faster builds, and nothing private or bulky ends up in the image by accident.
+.git
+.gitignore
+.venv/
+**/__pycache__/
+**/*.egg-info/
+.pytest_cache/
+data/
+outputs/
+docs/
+notebooks/
+*.npz
+Dockerfile
+docker-compose.yml
