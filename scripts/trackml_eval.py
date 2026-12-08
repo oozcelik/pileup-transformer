@@ -60,25 +60,41 @@ PT_BINS = [0.0, 0.5, 1.0, 2.0, np.inf]
 class ModelPredictor:
     """Loads a trackml_train.py checkpoint; predicts per-hit collision z and noise."""
 
-    def __init__(self, path, device="cpu"):
+    def __init__(self, path, device="cpu", precision="fp32"):
         import torch
 
-        from pileup_tf.model.hit_graph import HitCollisionModel, build_graph, to_torch
+        from pileup_tf.model.hit_graph import (
+            HitCollisionModel,
+            build_graph,
+            build_graph_torch,
+            half_blocks,
+            to_torch,
+        )
 
-        self.torch, self.build_graph, self.to_torch = torch, build_graph, to_torch
+        if precision == "fp16" and not str(device).startswith("cuda"):
+            raise SystemExit("--precision fp16 needs a GPU (--device cuda)")
+        self.torch, self.build_graph, self.build_graph_torch, self.to_torch = torch, build_graph, build_graph_torch, to_torch
         ckpt = torch.load(path, map_location=device, weights_only=False)
         a = ckpt["args"]
         self.model = HitCollisionModel(a["d"], a["blocks"], a["heads"]).to(device).eval()
         self.model.load_state_dict(ckpt["state_dict"])
+        if precision == "fp16":
+            half_blocks(self.model, torch.float16)  # attention blocks only; softmax and z0 average stay fp32
+        # on a GPU the graph is built there too (same edges as build_graph, tested)
+        self.gpu_graph = str(device).startswith("cuda")
         self.graph_pt_min = a.get("graph_pt_min", 0.5)  # rebuild the graph the model was trained on
         self.device, self.info = device, {"epoch": ckpt["epoch"], "val": ckpt["val"], "n_params": ckpt["n_params"],
-                                          "graph_pt_min": self.graph_pt_min}
+                                          "graph_pt_min": self.graph_pt_min, "precision": precision,
+                                          "graph_builder": "torch" if self.gpu_graph else "numpy"}
 
     def __call__(self, arrays):
-        t = self.to_torch(self.build_graph(arrays, pt_min=self.graph_pt_min), self.device)
+        if self.gpu_graph:
+            t = self.build_graph_torch(arrays, pt_min=self.graph_pt_min, device=self.device)
+        else:
+            t = self.to_torch(self.build_graph(arrays, pt_min=self.graph_pt_min), self.device)
         with self.torch.inference_mode():
             mu, _, noise = self.model(t["nodes"], t["edges"], t["src"], t["dst"], t["z0"])
-        return mu.cpu().numpy(), self.torch.sigmoid(noise).cpu().numpy()
+        return mu.float().cpu().numpy(), self.torch.sigmoid(noise.float()).cpu().numpy()
 
 
 def _err_stats(e):
@@ -225,6 +241,8 @@ def main():
     ap.add_argument("--n-events", type=int, default=100, help="without --split: first N events")
     ap.add_argument("--checkpoint", help="trained model (scripts/trackml_train.py); adds the model curves")
     ap.add_argument("--device", default="cpu")
+    ap.add_argument("--precision", choices=["fp32", "fp16"], default="fp32",
+                    help="fp16: attention blocks in half precision (GPU only; softmax and z0 average stay fp32)")
     ap.add_argument("--pt-min-eff", type=float, default=1.0, help="left panel: hard-scatter hits above this pT")
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--out-png", required=True)
@@ -234,7 +252,7 @@ def main():
         events = [f"{e:09d}" for e in json.loads(Path(args.manifest).read_text())["splits"][args.split]["events"]]
     else:
         events = list_events(args.data)[:args.n_events]
-    predictor = ModelPredictor(args.checkpoint, args.device) if args.checkpoint else None
+    predictor = ModelPredictor(args.checkpoint, args.device, args.precision) if args.checkpoint else None
     rows, summary = run(args.data, events, args.pt_min_eff, predictor)
     Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out_json).write_text(json.dumps({"args": vars(args), "summary": summary, "rows": rows}, indent=1))

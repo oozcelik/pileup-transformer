@@ -262,6 +262,10 @@ python scripts/trackml_train.py --data <data dir>/trackml_prepared --out outputs
 python scripts/trackml_eval.py --data <data dir>/trackml --split test \
     --checkpoint outputs/trackml_model_d64_e40/best.pt --device cuda \
     --out-json docs/bench/trackml_eval.json --out-png docs/trackml_eval.png
+# same, with the attention blocks in half precision (GPU only; add --precision fp16)
+python scripts/trackml_eval.py --data <data dir>/trackml --split test \
+    --checkpoint outputs/trackml_model_d64_e40/best.pt --device cuda --precision fp16 \
+    --out-json docs/bench/trackml_eval_fp16.json --out-png docs/trackml_eval_fp16.png
 python scripts/trackml_bench.py --data <data dir>/trackml_prepared \
     --checkpoint outputs/trackml_model_d64_e40/best.pt --out-json docs/bench/trackml_speed.json
 ```
