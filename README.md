@@ -75,7 +75,8 @@ docker compose run --rm eval            # evaluate the trained model on the 15 t
 Results appear in `./outputs`. On a Linux machine with an NVIDIA GPU and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
 `docker compose --profile gpu run --rm eval-gpu` builds a CUDA image and runs the same
-evaluation on the GPU in fp16. The [Dockerfile](Dockerfile) is commented step by step;
+evaluation on the GPU in fp16. On CERN lxplus, see
+[docs/docker.md](docs/docker.md#on-cern-lxplus). The [Dockerfile](Dockerfile) is commented step by step;
 [docs/docker.md](docs/docker.md) explains the ideas behind it.
 
 ## Repository layout

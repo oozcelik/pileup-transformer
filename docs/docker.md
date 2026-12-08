@@ -61,6 +61,53 @@ inside the image. Quick check:
 Docker on a Mac cannot use the Mac GPU, so there the CPU image is the one to use
 (it runs natively on Apple Silicon).
 
+## On CERN lxplus
+lxplus has no Docker Desktop: on lxplus9 the `docker` command is
+[Podman](https://podman.io/) answering to the Docker commands, running *rootless*
+(as your own account, no admin rights). The Dockerfile works unchanged. Three things
+differ from a laptop (not yet tried on lxplus, so expect small adjustments):
+
+- **`docker compose` may not be there.** The plain commands below do the same as the
+  compose services.
+- **Images stay on one node.** `lxplus.cern.ch` sends you to a random machine, and the
+  image you built lives only on that one. Note `hostname` and log back in to it
+  (`ssh lxplus9NN.cern.ch`), or push the image to `registry.cern.ch` to use it anywhere.
+- **Files written to mounted folders.** In rootless mode, the image's `app` user is not
+  you on the host, so it may not be able to write into your folders. `--user root`
+  fixes it: "root" inside a rootless container is just your own account outside.
+  If a mount gives `Permission denied` anyway (SELinux), add `--security-opt label=disable`.
+
+CPU: build, test, evaluate on the TrackML events already on EOS:
+```bash
+git clone https://github.com/oozcelik/pileup-transformer && cd pileup-transformer
+docker build -t pileup-tf:cpu .
+docker run --rm pileup-tf:cpu                      # the test suite
+mkdir -p outputs
+docker run --rm --user root \
+    -v /eos/user/o/oozcelik/pileup-transformer/data/trackml:/data/trackml:ro \
+    -v "$PWD/outputs":/app/outputs \
+    pileup-tf:cpu python scripts/trackml_eval.py --data /data/trackml --split test \
+    --checkpoint models/trackml_d64_e40/best.pt --device cpu \
+    --out-json outputs/trackml_eval.json --out-png outputs/trackml_eval.png
+```
+GPU: on an `lxplus-gpu` node, the usual way to give a container the GPU is
+[Apptainer](https://apptainer.org/) (CERN's standard HPC container tool) with `--nv`.
+Build the CUDA image, convert it to an Apptainer file, run it:
+```bash
+docker build -t pileup-tf:gpu --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124 .
+docker save -o /tmp/$USER-pileup-tf-gpu.tar pileup-tf:gpu       # a few GB: use /tmp, not AFS
+apptainer build /tmp/$USER-pileup-tf-gpu.sif docker-archive:///tmp/$USER-pileup-tf-gpu.tar
+apptainer exec --nv --pwd /app \
+    -B /eos/user/o/oozcelik/pileup-transformer/data/trackml:/data/trackml \
+    -B "$PWD/outputs":/app/outputs \
+    /tmp/$USER-pileup-tf-gpu.sif python scripts/trackml_eval.py --data /data/trackml --split test \
+    --checkpoint models/trackml_d64_e40/best.pt --device cuda --precision fp16 \
+    --out-json outputs/trackml_eval_fp16.json --out-png outputs/trackml_eval_fp16.png
+```
+Worth knowing for interviews: Docker images are the common format, and HPC sites
+(CERN, national supercomputers) usually run them through Apptainer, which needs no
+root and sees the GPU with one flag. The same image works in both worlds.
+
 ## Useful everyday commands
 ```bash
 docker images                       # images on this machine and their size
