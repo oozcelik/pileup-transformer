@@ -56,8 +56,10 @@ position was compared with the reference: graph built in NumPy, model in fp32.
   per mm (one per 0.04 mm), so a few hits may switch to a neighbouring collision. The
   overall metric shows this does not matter in aggregate, but the tail was not studied
   hit by hit.
-- **The headline chart was not recomputed in fp16.** The hit-budget numbers (71% vs 59%
-  etc.) come from the fp32 evaluation; fp16 was checked with the per-hit metric only.
+- **Checked: the headline chart holds in fp16.** The full evaluation was re-run with the
+  fp16 model (`--precision fp16`, [bench/trackml_eval_fp16.json](bench/trackml_eval_fp16.json)).
+  All 18 hit-budget numbers agree with fp32 to 0.1 point (one moves 64.1 → 64.2), and the
+  per-pT accuracies agree to within 0.03 points.
 - **Small sample.** 15 events is enough for a parity check (it compares the same hits
   with themselves), not for claims about rare cases.
 - **Why not bf16?** At inference fp16 keeps more precision bits (10 vs 7), and range is
