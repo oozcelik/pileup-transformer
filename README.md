@@ -61,6 +61,23 @@ Toy-detector studies (generation, classic seeders, scans): see
 [docs/history.md](docs/history.md#toy-detector-commands). Keep large samples outside the
 repo; `data/` and `outputs/` are git-ignored.
 
+## Running with Docker
+Docker packs the code, Python, PyTorch and every library into one *image*, so the
+project runs the same way on any machine without setting up an environment. A
+*container* is a running copy of that image. Install
+[Docker Desktop](https://www.docker.com/products/docker-desktop/), then from the repo folder:
+```bash
+mkdir -p data outputs                   # folders shared with the container
+docker compose run --rm test            # build the image (first time only), run the tests
+docker compose run --rm fetch-data      # download 100 open TrackML events into ./data
+docker compose run --rm eval            # evaluate the trained model on the 15 test events
+```
+Results appear in `./outputs`. On a Linux machine with an NVIDIA GPU and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
+`docker compose --profile gpu run --rm eval-gpu` builds a CUDA image and runs the same
+evaluation on the GPU in fp16. The [Dockerfile](Dockerfile) is commented step by step;
+[docs/docker.md](docs/docker.md) explains the ideas behind it.
+
 ## Repository layout
 ```
 src/pileup_tf/
@@ -79,6 +96,7 @@ models/trackml_d64_e40/  trained model (1 MB) and its training history
 configs/                 toy setups, tuned cuts, TrackML event splits
 docs/                    figures, summary, slides; docs/bench/ holds every raw result (JSON)
 notebooks/               SWAN GPU notebooks
+Dockerfile, docker-compose.yml   container image and named commands (tests, data, eval)
 tests/                   pytest suite
 ```
 
