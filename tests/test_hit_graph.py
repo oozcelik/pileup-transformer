@@ -85,3 +85,18 @@ def test_half_blocks_keep_float32_output():
     with torch.inference_mode():
         mu, log_sigma, noise = model(g["nodes"], g["edges"], g["src"], g["dst"], g["z0"])
     assert mu.dtype == torch.float32 and torch.isfinite(mu).all()
+
+
+def test_grad_checkpoint_gives_identical_gradients():
+    g = to_torch(build_graph(_two_tracks()), "cpu")
+    torch.manual_seed(0)
+    plain = HitCollisionModel(d=8, blocks=2, heads=2).train()
+    ckpt = HitCollisionModel(d=8, blocks=2, heads=2).train()
+    ckpt.load_state_dict(plain.state_dict())
+    ckpt.grad_checkpoint = True
+    for m in (plain, ckpt):
+        mu, log_sigma, noise = m(g["nodes"], g["edges"], g["src"], g["dst"], g["z0"])
+        (mu.square().sum() + log_sigma.sum() + noise.sum()).backward()
+    for (name, a), (_, b) in zip(plain.named_parameters(), ckpt.named_parameters()):
+        assert a.grad is not None, name
+        assert torch.equal(a.grad, b.grad), name  # recomputation, not approximation
