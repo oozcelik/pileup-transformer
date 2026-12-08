@@ -336,9 +336,10 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 <div class="card" style="--i:3"><p class="card-title">Graph 16× faster</p><p class="card-text">362 → 23 ms, identical edges (tested against NumPy)</p></div>
 <div class="card" style="--i:4"><p class="card-title">fp16: 1.5× and half the memory</p><p class="card-text">6.6 → 3.4 GB; softmax and averaging kept in fp32</p></div>
 <div class="card" style="--i:5"><p class="card-title">Result unchanged</p><p class="card-text">99% of hits move by less than 0.05 mm vs the fp32 reference</p></div>
+<div class="card" style="--i:6"><p class="card-title">Portable: 278 ms on a T4</p><p class="card-text">same pipeline on a 70 W Tesla T4 inference card, same results; 4.4× faster than its first version</p></div>
 </div>
 <div class="pg"></div>
-<aside>A benchmark script times graph building and model separately, with warm-up and repeats, and checks every variant against the fp32 NumPy reference. First bottleneck: graph building on the CPU, more than half the time; rewriting it in PyTorch on the GPU made it 16 times faster with the same edges. Then the model: running the attention blocks in half precision while keeping the numerically sensitive softmax and weighted average in fp32. torch.compile was also tried but needs Triton, which the SWAN image lacks; that's the next step.</aside>
+<aside>A benchmark script times graph building and model separately, with warm-up and repeats, and checks every variant against the fp32 NumPy reference. First bottleneck: graph building on the CPU, more than half the time; rewriting it in PyTorch on the GPU made it 16 times faster with the same edges. Then the model: running the attention blocks in half precision while keeping the numerically sensitive softmax and weighted average in fp32. The same pipeline on a 70 W Tesla T4 takes 278 ms per event with identical results; fp16 helps even more there (1.8 times on the model), as expected for a card with less memory bandwidth. torch.compile was also tried but needs Triton, which the SWAN image lacks; that's the next step.</aside>
 </section>
 
 <section id="lessons" class="alt">

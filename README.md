@@ -118,17 +118,21 @@ All numbers: 15 test events, never used in training or model selection.
 - **Speed.** **221 ms per event end to end (4.8 events/s)** on a 2/7 slice of an A100
   (MIG 2g.10gb), from hits in memory to per-hit results back on the host: 3× faster
   than the first pipeline, with the same physics result
-  ([`docs/bench/trackml_speed.json`](docs/bench/trackml_speed.json)):
+  ([`docs/bench/trackml_speed.json`](docs/bench/trackml_speed.json)). The same pipeline
+  on a 70 W Tesla T4 inference card takes 278 ms
+  ([`docs/bench/trackml_speed_t4.json`](docs/bench/trackml_speed_t4.json)):
 
-  | Pipeline (per event, median) | Graph | Model | Total | GPU memory |
-  |---|---|---|---|---|
-  | graph in NumPy on the CPU, model in fp32 | 362 ms | 293 ms | 655 ms | 6.6 GB |
-  | graph built on the GPU (identical edges) | 23 ms | 293 ms | 316 ms | 6.6 GB |
-  | + attention blocks in fp16 | 23 ms | 197 ms | 221 ms | 3.4 GB |
+  | Pipeline (per event, median) | Graph | Model | Total | GPU memory | Total on a T4 |
+  |---|---|---|---|---|---|
+  | graph in NumPy on the CPU, model in fp32 | 362 ms | 293 ms | 655 ms | 6.6 GB | 1221 ms |
+  | graph built on the GPU (identical edges) | 23 ms | 293 ms | 316 ms | 6.6 GB | 463 ms |
+  | + attention blocks in fp16 | 23 ms | 197 ms | 221 ms | 3.4 GB | 278 ms |
 
   In fp16 the predictions move by less than 0.05 mm for 99% of hits, and the share
-  within 0.5 mm of the truth is unchanged. The model is limited by memory traffic, not
-  arithmetic: halving the bytes moved gave most of its 1.5× speed-up. It is now 90% of
+  within 0.5 mm of the truth is unchanged, on both cards. The model is limited by memory
+  traffic, not arithmetic: halving the bytes moved gave most of its 1.5× speed-up (1.8×
+  on the T4, which has less memory bandwidth). The T4's slower NumPy column reflects
+  that node's CPU, not the GPU. It is now 90% of
   the time; fusing its gather/scatter steps (`torch.compile`, which needs Triton, not
   available on SWAN) is the next lever.
 
