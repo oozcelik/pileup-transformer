@@ -258,18 +258,21 @@ python scripts/trackml_export.py --data <data dir>/trackml --out <data dir>/trac
 # train (fits a 10 GB GPU: gradient checkpointing is on by default, --sectors 4 for d = 64)
 python scripts/trackml_train.py --data <data dir>/trackml_prepared --out outputs/trackml_model_d64_e40 \
     --epochs 40 --d 64 --sectors 4
-# compare with the classic methods on the test events, then time the forward pass
+# compare with the classic methods on the test events, then time the forward pass.
+# No GPU or training needed to check the results: the trained model is in the repo
+# (models/trackml_d64_e40/best.pt, 1 MB); on a CPU use --device cpu.
 python scripts/trackml_eval.py --data <data dir>/trackml --split test \
-    --checkpoint outputs/trackml_model_d64_e40/best.pt --device cuda \
+    --checkpoint models/trackml_d64_e40/best.pt --device cuda \
     --out-json docs/bench/trackml_eval.json --out-png docs/trackml_eval.png
 # same, with the attention blocks in half precision (GPU only; add --precision fp16)
 python scripts/trackml_eval.py --data <data dir>/trackml --split test \
-    --checkpoint outputs/trackml_model_d64_e40/best.pt --device cuda --precision fp16 \
+    --checkpoint models/trackml_d64_e40/best.pt --device cuda --precision fp16 \
     --out-json docs/bench/trackml_eval_fp16.json --out-png docs/trackml_eval_fp16.png
 python scripts/trackml_bench.py --data <data dir>/trackml_prepared \
-    --checkpoint outputs/trackml_model_d64_e40/best.pt --out-json docs/bench/trackml_speed.json
+    --checkpoint models/trackml_d64_e40/best.pt --out-json docs/bench/trackml_speed.json
 ```
 Keep large samples on EOS (`/eos/user/...`), not AFS. `data/` and `outputs/` are git-ignored.
+The trained model in `models/` is the d = 64, 40-epoch model behind every number above.
 
 Metrics follow these definitions:
 - A track matches a particle when at least 70% of its hits come from that particle.
