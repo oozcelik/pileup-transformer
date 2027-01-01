@@ -19,14 +19,20 @@ checked every result and test myself.
 With a fixed budget of hits to track, how many of the interesting collision's hits
 survive? (TrackML, μ = 200, 15 held-out test events.)
 
-![Interesting hits kept at a budget of 5, 10 and 20% of all hits: classic triplets, the model, perfect positions](docs/trackml_headline.png)
+![Interesting hits kept at a budget of 5, 10 and 20% of all hits: tuned classic triplets, the model, the model with triplets first, perfect positions](docs/trackml_headline.png)
 
-- **All particles (right):** the model beats the classic method once 10% or more of the
-  hits may be kept (71% vs 59% at 20%), because it handles slow, curling tracks.
-- **Fast particles (left):** the classic method still wins at every budget shown.
-- **Speed:** 221 ms per event on a 2/7 slice of an A100 (278 ms on a Tesla T4), 3× faster
-  than the first pipeline, with the same results: graph building on the GPU, attention in
-  fp16, gradient checkpointing and sector training to fit a 10 GB GPU slice.
+- **All particles:** the model and the classic method are level. With 20% of the hits kept,
+  the model saves 71% of the interesting ones and well-tuned classic triplets 70%.
+- **Slow particles (pT < 0.5 GeV):** the model is better, 62% vs 55% at 20%.
+- **Fast particles (pT > 1 GeV):** the classic method is better, 81% vs 75% at 20%.
+- **Triplets first:** a quick triplet search picks which links the model looks at, 30× fewer.
+  On a CPU the model step gets 35× faster (3.8 s → 0.11 s per event) and the whole chain 13×
+  (4.3 s → 0.33 s), and it still keeps 70% of the interesting hits at 20%. No retraining.
+  Not timed on a GPU yet.
+- **GPU speed of the full model:** 221 ms per event on a 2/7 slice of an A100 (278 ms on a
+  Tesla T4). That is 3× faster than this model's own first version, with the same results:
+  graph building on the GPU and attention in fp16. It is not faster than the classic method:
+  a triplet search over the same hits, compiled with Numba, takes about 30 ms on one CPU core.
 
 ## Quick start
 Python ≥ 3.10 with NumPy, SciPy, pandas, matplotlib and PyYAML; PyTorch for the model
@@ -64,7 +70,7 @@ repo; `data/` and `outputs/` are git-ignored.
 ## Repository layout
 ```
 src/pileup_tf/
-  model/hit_graph.py     graph building (NumPy and GPU), attention model, fp16 helpers, loss
+  model/hit_graph.py     graph building (NumPy, GPU, triplets first), attention model, fp16 helpers, loss
   trackml.py             TrackML loading, collision labels, layer pairs and triplets
   generator.py, geometry.py, config.py   toy detector with pileup and hit timing
   seeding/sbt.py         search-by-triplet seeder (reference); classic.py: first version

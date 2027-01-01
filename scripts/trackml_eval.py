@@ -9,13 +9,20 @@ Every method is centred on the same estimate of the hard-scatter z, the one foun
 from triplets, so no curve is helped or hurt by a different vertex estimate.
 Methods:
   pairs              non-ML: hit pairs pointing within the window
-  triplets           non-ML: three aligned hits pointing within the window
+  triplets, retuned  non-ML: three aligned hits pointing within the window, with the cuts
+                     retuned on the validation events (TUNED_CUTS). The fair reference:
+                     like the model's graph it goes down to pT 0.2 GeV
   transformer        per-hit collision z from the trained model within the window,
                      and not classified as noise
+  triplets first     the same model, unchanged, on the few edges that are part of a loose
+                     triplet near the interesting collision (build_triplet_graph_torch)
   perfect position   each hit's true collision z within the window: headroom for the
                      transformer, limited by how densely TrackML packs its collisions
   perfect identity   keep exactly the hard-scatter hits (one point)
 The JSON also has, not plotted:
+  triplets (non-ML)               the first cuts (pT > 0.5 GeV), used for the comparison before
+                                  January 2027; unfair to the classic method, as the model's
+                                  graph went down to 0.2 GeV
   perfect position, true centre   the window around the true hard-scatter z; the gap
                                   to "perfect position" is the cost of the vertex estimate
   transformer / perfect + on a high-pT pair   the same, and the hit is on a hit pair with
@@ -45,14 +52,19 @@ from pileup_tf.plotting import INK, INK_MUTED, RC, SERIES_STYLE, style_axes  # n
 from pileup_tf.trackml import (BARREL_PIXEL_LAYERS, BARREL_PIXEL_VOLUME, collision_z, hard_scatter_z,  # noqa: E402
                                hit_arrays, keep_mask, layer_pairs, layer_triplets, list_events, load_event)
 
-WINDOWS = [0.05, 0.1, 0.2, 0.3, 0.5, 1.0, 2.0, 5.0, 10.0]
-PAIRS, TRIPLETS = "pairs (non-ML)", "triplets (non-ML)"
+WINDOWS = [0.05, 0.1, 0.2, 0.3, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0]
+PAIRS, TRIPLETS, TUNED = "pairs (non-ML)", "triplets (non-ML)", "triplets, retuned (non-ML)"
+# best share of interesting hits (all pT) at a 20% hit budget on the 15 validation events, from
+# pT > 0.5/0.3/0.2 GeV x 1/3/5 mm x 0.01/0.03 rad
+TUNED_CUTS = {"pt_min": 0.2, "dz0_max": 3.0, "dphi_max": 0.01}
 MODEL, MODEL_PAIR = "transformer (this project)", "transformer + on a high-pT pair"
+FIRST = "transformer, triplets first"
 PERFECT, PERFECT_PAIR = "perfect collision position (headroom)", "perfect position + on a high-pT pair (headroom)"
 PERFECT_TRUE = "perfect position, true centre"  # JSON only, as are the "+ pair" variants
-PLOTTED = [PAIRS, TRIPLETS, MODEL, PERFECT]
+PLOTTED = [PAIRS, TUNED, MODEL, FIRST, PERFECT]
 # (color, marker, linestyle); headroom dashed in the colour of the curve it bounds
-STYLE = {PAIRS: (*SERIES_STYLE[0], "-"), TRIPLETS: (*SERIES_STYLE[1], "-"), MODEL: (*SERIES_STYLE[2], "-"),
+STYLE = {PAIRS: (*SERIES_STYLE[0], "-"), TUNED: (*SERIES_STYLE[1], "-"), MODEL: (*SERIES_STYLE[2], "-"),
+         FIRST: (*SERIES_STYLE[3], "-"),
          PERFECT: (SERIES_STYLE[2][0], "D", "--")}
 PT_BINS = [0.0, 0.5, 1.0, 2.0, np.inf]
 
@@ -67,12 +79,14 @@ class ModelPredictor:
             HitCollisionModel,
             build_graph,
             build_graph_torch,
+            build_triplet_graph_torch,
             half_blocks,
             to_torch,
         )
 
         if precision == "fp16" and not str(device).startswith("cuda"):
             raise SystemExit("--precision fp16 needs a GPU (--device cuda)")
+        self.build_triplet_graph_torch = build_triplet_graph_torch
         self.torch, self.build_graph, self.build_graph_torch, self.to_torch = torch, build_graph, build_graph_torch, to_torch
         ckpt = torch.load(path, map_location=device, weights_only=False)
         a = ckpt["args"]
@@ -97,6 +111,18 @@ class ModelPredictor:
         return mu.float().cpu().numpy(), self.torch.sigmoid(noise.float()).cpu().numpy()
 
 
+    def triplets_first(self, arrays):
+        """Collision z per hit from the triplet-first graph (nan: no edge, or called noise), the
+        z of the interesting collision found on the way, and the number of edges."""
+        t, z_ref = self.build_triplet_graph_torch(arrays, device=self.device)
+        with self.torch.inference_mode():
+            mu, _, noise = self.model(t["nodes"], t["edges"], t["src"], t["dst"], t["z0"])
+        keep = self.torch.zeros(len(mu), dtype=self.torch.bool, device=mu.device)
+        keep[t["dst"]] = True
+        mu = self.torch.where(keep & (noise < 0), mu, self.torch.nan)
+        return mu.float().cpu().numpy(), z_ref, int(t["src"].numel())
+
+
 def _err_stats(e):
     e = np.asarray(e)
     if len(e) == 0:
@@ -116,19 +142,20 @@ def _event_stats(dz):
 
 
 def run(data_dir, events, pt_min_eff, predictor=None):
-    methods = [PAIRS, TRIPLETS] + ([MODEL, MODEL_PAIR] if predictor else []) + [PERFECT, PERFECT_PAIR, PERFECT_TRUE]
-    # kept, total, hs(pT>cut) kept, hs(pT>cut) total, hs(all pT) kept, hs(all pT) total
-    counts = {(m, w): np.zeros(6, dtype=np.int64) for m in methods for w in WINDOWS}
+    methods = [PAIRS, TRIPLETS, TUNED] + ([MODEL, FIRST, MODEL_PAIR] if predictor else []) + [PERFECT, PERFECT_PAIR, PERFECT_TRUE]
+    # kept, total, then hard-scatter hits kept and total: pT > cut, all pT, pT < 0.5 GeV
+    counts = {(m, w): np.zeros(8, dtype=np.int64) for m in methods for w in WINDOWS}
     dz, share = {"pairs": [], "triplets": []}, []
     err = {"hard_scatter": [], "pileup": [], "all_pt_gt1_before_veto": []}
     err_pt = {k: [] for k in range(len(PT_BINS) - 1)}
-    vetoed_hs = [0, 0]
+    vetoed_hs, n_edges = [0, 0], []
     for k, ev in enumerate(events):
         h = load_event(data_dir, ev)
         zc = collision_z(data_dir, ev)
         z_true = float(zc[1])
         i, o, z0, pt = layer_pairs(h)
         trip, tz0, tpt = layer_triplets(h)
+        tuned, tuned_z0, _ = layer_triplets(h, **TUNED_CUTS)
         z_pairs, z_ref = hard_scatter_z(z0, pt), hard_scatter_z(tz0, tpt)  # z_ref: the common centre
         dz["pairs"].append(z_pairs - z_true)
         dz["triplets"].append(z_ref - z_true)
@@ -136,6 +163,7 @@ def run(data_dir, events, pt_min_eff, predictor=None):
         hard, hit_pt = h.hard.to_numpy(), h.pt.to_numpy()
         hs_all = barrel & hard
         hs = hs_all & (hit_pt > pt_min_eff)
+        hs_low = hs_all & (hit_pt < 0.5)
         share.append([hs_all.sum(), barrel.sum()])
         hit_zc = zc.reindex(h.collision.to_numpy()).to_numpy()
         on_pair = np.zeros(len(h), dtype=bool)  # on a pair with estimated pT above the efficiency cut
@@ -145,6 +173,10 @@ def run(data_dir, events, pt_min_eff, predictor=None):
             mu, p_noise = predictor(hit_arrays(h, zc))
             z_model = np.full(len(h), np.nan)
             z_model[rows] = np.where(p_noise < 0.5, mu, np.nan)
+            z_first = np.full(len(h), np.nan)
+            z_first[rows], z_ref_first, n = predictor.triplets_first(hit_arrays(h, zc))
+            n_edges.append(n)
+            assert abs(z_ref_first - z_ref) < 1e-3 or not np.isfinite(z_ref), "both find the same collision"
             real = np.isfinite(hit_zc[rows])
             e_raw = np.abs(mu - hit_zc[rows])
             err["all_pt_gt1_before_veto"].append(e_raw[real & (hit_pt[rows] > 1.0)])  # as the training val metric
@@ -160,25 +192,31 @@ def run(data_dir, events, pt_min_eff, predictor=None):
         for w in WINDOWS:
             k_trip = np.zeros(len(h), dtype=bool)
             k_trip[trip[np.abs(tz0 - z_ref) < w].ravel()] = True
+            k_tuned = np.zeros(len(h), dtype=bool)
+            k_tuned[tuned[np.abs(tuned_z0 - z_ref) < w].ravel()] = True
             perfect = np.abs(hit_zc - z_ref) < w
-            masks = {PAIRS: keep_mask(len(h), i, o, z0, z_ref, w), TRIPLETS: k_trip, PERFECT: perfect,
+            masks = {PAIRS: keep_mask(len(h), i, o, z0, z_ref, w), TRIPLETS: k_trip, TUNED: k_tuned,
+                     PERFECT: perfect,
                      PERFECT_PAIR: perfect & on_pair, PERFECT_TRUE: np.abs(hit_zc - z_true) < w}
             if predictor:
                 masks[MODEL] = np.abs(z_model - z_ref) < w
+                masks[FIRST] = np.abs(z_first - z_ref) < w
                 masks[MODEL_PAIR] = masks[MODEL] & on_pair
             for m, keep in masks.items():
                 keep = keep & barrel
                 counts[(m, w)] += [keep.sum(), barrel.sum(), (keep & hs).sum(), hs.sum(),
-                                   (keep & hs_all).sum(), hs_all.sum()]
+                                   (keep & hs_all).sum(), hs_all.sum(), (keep & hs_low).sum(), hs_low.sum()]
         if (k + 1) % 5 == 0:
             print(f"  {k + 1}/{len(events)} events", flush=True)
     rows_out = []
-    for (m, w), (kept, total, hs_k, hs_n, hsa_k, hsa_n) in counts.items():
+    for (m, w), (kept, total, hs_k, hs_n, hsa_k, hsa_n, hsl_k, hsl_n) in counts.items():
         lo, hi = clopper_pearson(hs_k, hs_n)
         alo, ahi = clopper_pearson(hsa_k, hsa_n)
+        llo, lhi = clopper_pearson(hsl_k, hsl_n)
         rows_out.append({"method": m, "window_mm": w, "hits_kept": kept / total,
                          "hs_eff": hs_k / hs_n, "hs_eff_lo": lo, "hs_eff_hi": hi,
                          "hs_eff_all_pt": hsa_k / hsa_n, "hs_eff_all_pt_lo": alo, "hs_eff_all_pt_hi": ahi,
+                         "hs_eff_low_pt": hsl_k / hsl_n, "hs_eff_low_pt_lo": llo, "hs_eff_low_pt_hi": lhi,
                          "n_hs": int(hs_n), "n_hs_all_pt": int(hsa_n), "n_hits": int(total)})
     s = np.array(share).sum(axis=0)
     summary = {"events": len(events), "hard_scatter_share": s[0] / s[1], "centre": "hard-scatter z from triplets",
@@ -193,6 +231,8 @@ def run(data_dir, events, pt_min_eff, predictor=None):
             "hard_scatter_hits_vetoed_as_noise": vetoed_hs[0] / max(vetoed_hs[1], 1),
             "note": "after the noise veto unless stated; all_pt_gt1_before_veto matches the training val metric"}
         summary["model"] = predictor.info
+        summary["triplets_first_edges_per_event"] = float(np.mean(n_edges))
+    summary["tuned_triplet_cuts"] = TUNED_CUTS
     return rows_out, summary
 
 

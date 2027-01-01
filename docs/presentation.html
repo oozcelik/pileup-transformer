@@ -136,10 +136,10 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 <div class="cover-top">
 <p class="eyebrow">Portfolio project · GPU machine learning · particle physics</p>
 <h1 class="cover-title">Teaching a GPU to tell 200 collisions apart</h1>
-<p class="cover-sub">Learned per-hit pileup suppression on open CERN TrackML data: a fair comparison with the classic method, and a 3× faster GPU pipeline</p>
+<p class="cover-sub">Learned per-hit pileup suppression on open CERN TrackML data: a fair comparison with the classic method, and a much faster pipeline</p>
 </div>
 <p class="cover-by">Ozlem Ozcelik · ozcelikozlem87@gmail.com · <a href="https://github.com/oozcelik/pileup-transformer" style="color:inherit;">github.com/oozcelik/pileup-transformer</a></p>
-<aside>One sentence: I built and benchmarked a small attention model that tags every detector hit with the collision it came from, on open CERN data, and made its GPU pipeline 3× faster without changing the physics result. The talk covers the problem, the model, an honest comparison with the classic method, and the GPU engineering.</aside>
+<aside>One sentence: I built and benchmarked a small attention model that tags every detector hit with the collision it came from, on open CERN data, and made its GPU pipeline 3× faster than my first version without changing the physics result. The talk covers the problem, the model, an honest comparison with the classic method, and the GPU engineering.</aside>
 </section>
 
 <section id="problem">
@@ -230,7 +230,7 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 </div>
 <div class="card" style="--i:1">
 <p class="card-title">A strong baseline</p>
-<p class="card-text">Classic hit triplets (no ML): three aligned hits pointing at the collision. Clean and fast.</p>
+<p class="card-text">Classic hit triplets (no ML): three aligned hits pointing at the collision, with cuts tuned on the validation events.</p>
 </div>
 <div class="card" style="--i:2">
 <p class="card-title">A ceiling</p>
@@ -241,9 +241,9 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 <p class="card-text">Same events, same collision estimate, results split by particle momentum, 68% intervals.</p>
 </div>
 </div>
-<p class="lead">Fixing an unfair first comparison changed the conclusions, and I tested and rejected one of my own explanations (a hidden momentum cut in the baseline).</p>
+<p class="lead">Fixing an unfair comparison changed the conclusions: the classic method first ran with a higher momentum cut (0.5 GeV) than the model (0.2 GeV).</p>
 <div class="pg"></div>
-<aside>The first version of the evaluation centred the methods on different collision estimates and only counted fast particles. Making it fair changed what the plot said. I suspected the baseline won through a hidden momentum cut, built a check for it, and the check showed I was wrong: the triplets win because three aligned hits are a strong filter. Showing that kind of self-correction matters more than any single number.</aside>
+<aside>The first version of the evaluation centred the methods on different collision estimates and only counted fast particles. A later check showed that the triplets were also cut at 0.5 GeV while the model's graph went down to 0.2. With the cuts tuned on the validation events over the same range, most of the model's lead disappeared. Showing that kind of self-correction matters more than any single number.</aside>
 </section>
 
 <section id="headline">
@@ -251,10 +251,10 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 <p class="eyebrow">Result</p>
 <h2 class="title">Model vs classic method at a fixed hit budget</h2>
 </div>
-<img class="figure" src="trackml_headline.png" alt="Bar chart of the interesting collision’s hits kept at budgets of 5, 10 and 20% of all hits. Fast particles: triplets 72, 79, 84; model 55, 64, 74; perfect positions 82, 84, 89. All particles: triplets 48, 54, 59; model 45, 58, 71; perfect positions 77, 79, 87." style="height:490px;">
-<p class="note"><b>All particles (right):</b> the model beats the classic method once 10% or more of the hits may be kept (71% vs 59% at 20%). <b>Fast particles (left):</b> the classic method still wins at every budget. Hatched bars: the ceiling, the room left.</p>
+<img class="figure" src="trackml_headline.png" alt="Bar chart of the interesting collision’s hits kept at budgets of 5, 10 and 20% of all hits. All particles: triplets 45, 59, 70; model 45, 58, 71; model with triplets first 46, 59, 70; perfect positions 77, 79, 88. Slow particles: triplets 21, 40, 55; model 27, 45, 62; triplets first 28, 44, 58. Fast particles: triplets 66, 74, 81; model 55, 64, 75; triplets first 59, 68, 77." style="height:490px;max-width:100%;object-fit:contain;">
+<p class="note"><b>All particles:</b> level (71% model, 70% classic at 20%). <b>Slow:</b> the model is better. <b>Fast:</b> the classic method is better. <b>Triplets first:</b> the same model on 30× fewer links gives almost the same result. Hatched bars: the ceiling.</p>
 <div class="pg"></div>
-<aside>Read it as: if tracking can only afford a fixed share of all hits, how many of the interesting collision's hits survive? The model wins on all particles at moderate budgets because it handles slow, curling tracks that triplets miss. For fast particles, which a trigger cares about most, the triplets still win. The hatched bars show perfect per-hit positions: well above both, so the approach has headroom. 15 test events; numbers good to a few percent.</aside>
+<aside>Read it as: if tracking can only afford a fixed share of all hits, how many of the interesting collision's hits survive? Over all particles the model and the tuned classic method are level. The model is better for slow, curling tracks, the triplets for fast ones, which a trigger cares about most. The blue bars are the same model looking only at links from a quick triplet search. The hatched bars show perfect per-hit positions: well above all, so there is headroom. 15 test events; numbers good to a few percent.</aside>
 </section>
 
 <section id="accuracy" class="alt">
@@ -324,7 +324,7 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 <section id="speed">
 <div class="head">
 <p class="eyebrow">Engineering</p>
-<h2 class="title">3× faster inference, same physics result</h2>
+<h2 class="title">3× faster than my first version, same physics result</h2>
 </div>
 <div class="legend note"><span class="key-item"><span class="swatch-graph"></span>build the graph</span><span class="key-item"><span class="swatch-model"></span>run the model</span><span>ms per event, median of 15 test events, A100 MIG 2g.10gb</span></div>
 <div class="bars">
@@ -339,7 +339,7 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 <div class="card" style="--i:6"><p class="card-title">Portable: 278 ms on a T4</p><p class="card-text">same pipeline on a 70 W Tesla T4 inference card, same results; 4.4× faster than its first version</p></div>
 </div>
 <div class="pg"></div>
-<aside>A benchmark script times graph building and model separately, with warm-up and repeats, and checks every variant against the fp32 NumPy reference. First bottleneck: graph building on the CPU, more than half the time; rewriting it in PyTorch on the GPU made it 16 times faster with the same edges. Then the model: running the attention blocks in half precision while keeping the numerically sensitive softmax and weighted average in fp32. The same pipeline on a 70 W Tesla T4 takes 278 ms per event with identical results; fp16 helps even more there (1.8 times on the model), as expected for a card with less memory bandwidth. torch.compile was also tried but needs Triton, which the SWAN image lacks; that's the next step.</aside>
+<aside>A benchmark script times graph building and model separately, with warm-up and repeats, and checks every variant against the fp32 NumPy reference. First bottleneck: graph building on the CPU, more than half the time; rewriting it in PyTorch on the GPU made it 16 times faster with the same edges. Then the model: running the attention blocks in half precision while keeping the numerically sensitive softmax and weighted average in fp32. The same pipeline on a 70 W Tesla T4 takes 278 ms per event with identical results; fp16 helps even more there (1.8 times on the model), as expected for a card with less memory bandwidth. torch.compile was also tried but needs Triton, which the SWAN image lacks; that's a next step. Separately, running a triplet search first cuts the links from 1.26 million to 42 thousand: on a 4-core CPU the model step goes from 3.8 s to 0.11 s and the whole chain from 4.3 s to 0.33 s. That is not timed on a GPU yet.</aside>
 </section>
 
 <section id="lessons" class="alt">
@@ -350,8 +350,8 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 <div class="cards" style="flex-wrap:wrap;">
 <div class="card" style="--i:0;flex-basis:700px;"><p class="card-title">Memory traffic, not FLOPs</p><p class="card-text">A million edges per event: per-edge tensors set both the memory limit and the speed. Every win came from moving less data.</p></div>
 <div class="card" style="--i:1;flex-basis:700px;"><p class="card-title">Fix the data structure before the model</p><p class="card-text">Changing the graph doubled slow-particle accuracy; a wider model added a few points.</p></div>
-<div class="card" style="--i:2;flex-basis:700px;"><p class="card-title">Fair evaluation changes conclusions</p><p class="card-text">A shared reference, all momenta, and error bars turned “the model loses” into “it wins where it should”.</p></div>
-<div class="card" style="--i:3;flex-basis:700px;"><p class="card-title">Report where you lose</p><p class="card-text">The classic method still wins on fast particles. Saying so makes the rest believable.</p></div>
+<div class="card" style="--i:2;flex-basis:700px;"><p class="card-title">Fair evaluation changes conclusions</p><p class="card-text">Tuning the classic method as carefully as the model turned “the model wins” into “they are level”.</p></div>
+<div class="card" style="--i:3;flex-basis:700px;"><p class="card-title">Report where you lose</p><p class="card-text">The classic method is better on fast particles, and faster. Saying so makes the rest believable.</p></div>
 </div>
 <div class="pg"></div>
 <aside>Four lessons that carry over to any GPU ML system. Graph workloads are bandwidth-bound. Input representation beats model size. Evaluation design decides the story. And credibility comes from showing the losses next to the wins.</aside>
@@ -363,13 +363,13 @@ body.notes aside { display: block; position: absolute; left: 0; right: 0; bottom
 <h2 class="title">Where this goes, and what it doesn’t show yet</h2>
 </div>
 <div class="cards">
-<div class="card" style="--i:0"><p class="card-title">Combine with triplets</p><p class="card-text">Use the classic method for fast particles and the model for slow ones: the two are strong in different places.</p></div>
+<div class="card" style="--i:0"><p class="card-title">Triplets first, on a GPU</p><p class="card-text">A quick triplet search picks the links: 35× faster model step on a CPU, 13× for the whole chain. Next: time it on a GPU and retrain.</p></div>
 <div class="card" style="--i:1"><p class="card-title">Batching and kernel fusion</p><p class="card-text">Batch events and fuse the per-edge attention with torch.compile / Triton or a custom CUDA kernel.</p></div>
 <div class="card" style="--i:2"><p class="card-title">Add hit timing</p><p class="card-text">The toy detector in the repo already simulates picosecond timing: test how much it adds to the model.</p></div>
 </div>
 <p class="note"><b>Limitations:</b> 15 test events (numbers good to a few percent); barrel pixel layers only; TrackML is about 8× denser in collisions than the real HL-LHC.</p>
 <div class="pg"></div>
-<aside>The combination is the obvious next physics step since the methods fail in different places. The engineering next step is throughput: batching and fusing the per-edge work, which is where the remaining time goes. Timing is the detector-side direction. The limitations are stated plainly: a small test set, only part of the detector, and a harder-than-real setting.</aside>
+<aside>Running the triplets first already works on a CPU with the unchanged model; timing it on a GPU and retraining on the smaller graph come next. The engineering next step is throughput: batching and fusing the per-edge work, which is where the remaining time goes. Timing is the detector-side direction. The limitations are stated plainly: a small test set, only part of the detector, and a harder-than-real setting.</aside>
 </section>
 
 <section id="skills" class="dark">

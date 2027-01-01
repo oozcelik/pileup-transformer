@@ -100,3 +100,49 @@ def test_grad_checkpoint_gives_identical_gradients():
     for (name, a), (_, b) in zip(plain.named_parameters(), ckpt.named_parameters()):
         assert a.grad is not None, name
         assert torch.equal(a.grad, b.grad), name  # recomputation, not approximation
+
+
+def _random_event(n_tracks=300, seed=3):
+    """Curved tracks from two collisions, far enough apart to tell them apart."""
+    rng = np.random.default_rng(seed)
+    r = np.tile([32.0, 72.0, 116.0, 172.0], n_tracks)
+    own = np.repeat(np.arange(n_tracks), 4)
+    z0 = np.where(np.arange(n_tracks) < n_tracks // 2, 2.0, -9.0)
+    curv, phi0, cot = rng.uniform(-5e-4, 5e-4, n_tracks), rng.uniform(-np.pi, np.pi, n_tracks), rng.normal(0, 1, n_tracks)
+    phi = np.angle(np.exp(1j * (phi0[own] + curv[own] * r)))
+    return {"r": r, "phi": phi, "z": z0[own] + cot[own] * r, "layer": np.tile([0, 1, 2, 3], n_tracks).astype(np.int8)}
+
+
+def test_torch_triplets_match_numpy_triplets():
+    import pandas as pd
+
+    from pileup_tf.model.hit_graph import triplets_torch
+    from pileup_tf.trackml import BARREL_PIXEL_LAYERS, layer_triplets
+
+    a = _random_event()
+    h = pd.DataFrame({**a, "volume_id": 8, "layer_id": np.array(BARREL_PIXEL_LAYERS)[a["layer"]]})
+    ref, _, _ = layer_triplets(h, pt_min=0.2, dz0_max=3.0, dphi_max=0.03)
+    t = triplets_torch(*(torch.from_numpy(a[k]) for k in ("r", "z", "phi")), torch.from_numpy(a["layer"]).long(), 4)
+    assert len(ref) >= 600 and sorted(map(tuple, ref)) == sorted(zip(*(t[k].tolist() for k in "abc")))
+
+
+def test_triplet_graph_is_the_full_graph_near_the_collision():
+    from pileup_tf.model.hit_graph import build_triplet_graph_torch
+    from pileup_tf.trackml import BARREL_PIXEL_LAYERS, hard_scatter_z, layer_triplets
+
+    import pandas as pd
+
+    a = _random_event()
+    g, z_ref = build_triplet_graph_torch(a, z_window=5.0)
+    h = pd.DataFrame({**a, "volume_id": 8, "layer_id": np.array(BARREL_PIXEL_LAYERS)[a["layer"]]})
+    _, tz, tpt = layer_triplets(h)
+    assert z_ref == pytest.approx(hard_scatter_z(tz, tpt), abs=1e-6)  # same collision as the classic search
+    full = build_graph_torch(a, pt_min=0.2)
+    edges = {(s, d): e for s, d, e in zip(full["src"].tolist(), full["dst"].tolist(), full["edges"])}
+    assert 0 < g["src"].numel() < len(edges)
+    for s, d, e in zip(g["src"].tolist(), g["dst"].tolist(), g["edges"]):
+        torch.testing.assert_close(e, edges[(s, d)])  # same pair, same features
+    chosen = np.arange(1200) < 600 if abs(z_ref - 2.0) < 1 else np.arange(1200) >= 600
+    has_edge = np.zeros(1200, dtype=bool)
+    has_edge[g["dst"].numpy()] = True
+    assert has_edge[chosen].all()

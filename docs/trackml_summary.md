@@ -12,7 +12,8 @@ every hit, which collision it came from, well enough to drop the other collision
 - **Model:** each hit is linked to the hits on other layers that could belong to the
   same track, about 1.3 M links per event. A 244k-parameter attention model decides
   which links to trust and estimates each hit's collision position along the beam.
-- **Comparison:** classic non-ML hit selection (pairs and triplets of hits), plus
+- **Comparison:** classic non-ML hit selection (triplets of hits, with the cuts tuned on the
+  validation events), plus
   "perfect positions" as the ceiling, all scored on the same test events.
 
 Figures: [headline](trackml_headline.png), [full curves](trackml_eval.png).
@@ -32,12 +33,31 @@ Raw numbers: [`bench/trackml_eval.json`](bench/trackml_eval.json),
 
 | Budget (share of all hits kept) | 5% | 10% | 20% |
 |---|---|---|---|
-| fast particles: triplets / **model** | 72 / **55** | 79 / **64** | 84 / **74** |
-| all particles: triplets / **model** | 48 / **45** | 54 / **58** | 59 / **71** |
-| ceiling (perfect positions, all particles) | 77 | 79 | 87 |
+| all particles: triplets / **model** / triplets first | 45 / **45** / 46 | 59 / **58** / 59 | 70 / **71** / 70 |
+| slow particles (pT < 0.5 GeV) | 21 / **27** / 28 | 40 / **45** / 44 | 55 / **62** / 58 |
+| fast particles (pT > 1 GeV) | 66 / **55** / 59 | 74 / **64** / 68 | 81 / **75** / 77 |
+| ceiling (perfect positions, all particles) | 77 | 79 | 88 |
+
+An earlier version of this page said 71% vs 59% at 20%. The classic method was then cut at
+pT > 0.5 GeV, while the model's graph went down to 0.2 GeV. With both on the same range they
+are level. On the 15 validation events they are level too (49% vs 50%); the absolute numbers
+are lower there because the interesting collision is located in only 7 of 15 events, against
+12 of 15 in the test events.
+
+**Triplets first.** The model spends its time on 1.26 million candidate links, most of them
+wrong. Keeping only links that are part of a loosely cut triplet near the interesting
+collision leaves 42,000. The same trained model runs on them unchanged
+([`bench/trackml_speed_cpu.json`](bench/trackml_speed_cpu.json)):
+
+| Per event on a 4-core CPU (median) | Graph | Model | Total |
+|---|---|---|---|
+| full graph (1.26 M links) | 480 ms | 3803 ms | 4284 ms |
+| triplets first (42 k links) | 214 ms | 109 ms | 332 ms |
+
+The model step is 35× faster, the whole chain 13×. Not timed on a GPU yet.
 
 **Speed** (one event at a time, A100 MIG 2g.10gb = 2/7 of an A100): **221 ms per event,
-4.8 events/s, 3.4 GB of GPU memory**. That's 3× faster than the first pipeline, with
+4.8 events/s, 3.4 GB of GPU memory**. That's 3× faster than this model's first pipeline, with
 identical accuracy.
 
 | Pipeline (per event, median) | Graph | Model | Total | GPU memory |
@@ -48,12 +68,10 @@ identical accuracy.
 
 ## Takeaways
 
-1. **The approach works but doesn't beat the classic method where a trigger needs it
-   most yet.** The model wins when counting all particles with a budget of 10% or more
-   of hits; for fast particles, the triplets still win at every budget.
-2. **There's real headroom.** With perfect per-hit positions, 77–87% of the interesting
-   hits would be kept, well above both methods. The model closes part of that gap, not
-   all of it.
+1. **The model is level with a well-tuned classic method.** It keeps more hits of slow
+   particles, the triplets keep more of fast ones.
+2. **There's real headroom.** With perfect per-hit positions, 77–88% of the interesting
+   hits would be kept, well above both methods.
 3. **The graph limits accuracy more than the model does.** Hits from slow tracks had no
    link to their own track-mates. Lowering the graph's pT threshold from 0.5 to 0.2 GeV
    doubled slow-track accuracy (21% → 41% within 0.5 mm) before any model change.
@@ -65,24 +83,26 @@ identical accuracy.
 6. **Speed is limited by memory traffic, not arithmetic.** A 4× bigger model was only
    1.6× slower; fp16 gave 1.5× by halving the bytes moved; building the graph on the
    GPU made it 16× faster (362 → 23 ms) with identical results.
-7. **Fair evaluation changed the conclusions.** Centring every method on the same vertex
-   estimate, splitting results by pT and checking a hidden-pT-cut hypothesis (it was
-   wrong) all changed what the plot said. One limit sits outside the model: the vertex
-   estimate misses in 3 of 15 events, capping every method.
+7. **Fair evaluation changed the conclusions, twice.** Centring every method on the same
+   vertex estimate and splitting results by pT came first. Later, tuning the classic cuts as
+   carefully as the model removed most of the model's apparent lead. One limit sits outside
+   the model: the vertex estimate misses in 3 of 15 events, capping every method.
+8. **A cheap classic step in front saves most of the model's work.** 30× fewer links, almost
+   the same result.
 
 ## Limitations
 
 - Only 15 test events: the numbers are solid to a few percent, not finer.
 - Barrel pixel layers only, and TrackML packs collisions about 8× denser than the real
   HL-LHC, which makes this harder than reality.
-- Speed measured one event at a time on a GPU slice; no direct speed comparison with
-  the classic method yet.
+- Speed measured one event at a time on a GPU slice; the full model is
+  slower than the classic method (a Numba-compiled triplet search over the same hits takes about
+  30 ms on one CPU core), so filtering with it first does not save time yet.
 
 ## Next steps
 
-1. **Combine the model with the triplets:** keep their clean selection, and let the
-   model add back the hits they miss. This is the most promising route to win at tight
-   budgets.
+1. **Time triplets-first on a GPU**, and retrain the model on the smaller graph, where it
+   could also be smaller.
 2. **Speed:** process several events at once, fuse kernels (`torch.compile`, which
-   needs Triton on SWAN), and time the classic method for a direct comparison.
+   needs Triton on SWAN).
 3. **Toy detector:** train the model there too, and test it against picosecond timing.

@@ -73,12 +73,12 @@ radii 32–172 mm), where tracking usually starts.
 **In one picture:** with a fixed budget of hits to track, how many of the interesting
 collision's hits survive?
 
-![Interesting hits kept at a budget of 5, 10 and 20% of all hits: classic triplets, the model, perfect positions](trackml_headline.png)
+![Interesting hits kept at a budget of 5, 10 and 20% of all hits: tuned classic triplets, the model, the model with triplets first, perfect positions](trackml_headline.png)
 
-The model keeps more than the classic method once 10% or more of the hits may be kept,
-counting all particles (right). For fast particles, which a trigger cares about most, the
-classic method still wins at every budget shown (left). The hatched bars show how much a
-perfect per-hit estimate would gain: the room left for the model.
+Counting all particles (left), the model and the tuned classic method are level. The model
+keeps more hits of slow particles (middle), the classic method more of fast ones (right),
+which a trigger cares about most. The hatched bars show how much a perfect per-hit estimate
+would gain: the room left for the model.
 
 The full curves, for experts. Every method first estimates where the interesting collision sits along the beam, then
 keeps the hits that seem to come from within a window around it. Each point on a curve is
@@ -90,24 +90,34 @@ for less tracking work.
 All numbers: 15 test events, never used in training or model selection.
 
 - **Classic methods (no ML).** Straight-line *pairs* of hits are unselective. *Triplets*
-  (three aligned hits) are very clean: at 4.7% of all hits they keep 72% of the
-  interesting fast-track hits (pT > 1 GeV). But they lose slow, curling tracks: over
-  all pT they never pass 64%.
+  (three aligned hits) are clean. Their cuts (pT > 0.2 GeV, 3 mm, 0.01 rad) are the best of 18
+  settings on the validation events. Until January 2027 this study used untuned cuts at
+  pT > 0.5 GeV, which lost the slow tracks (59% at a 20% budget instead of 70%) and made the
+  model look better than it is.
 - **The model.** A 244k-parameter attention model on a graph of candidate hit pairs
   estimates each hit's collision position: within 0.5 mm for 85% of hits from
   particles above 1 GeV (median error 0.09 mm), and for 50% of hits below 0.5 GeV.
-- **Where it wins.** Counting interesting hits of all pT (right), it matches the triplets
-  at about 8% of hits kept and beats both classic methods above that: 64% at 13% kept,
-  against 55% for triplets at 11%.
-- **Where it doesn't, yet.** At the tight budgets a trigger needs (≤5% of hits), the
-  triplets keep more fast-track hits (left): 72% against 57%.
+- **Where it wins.** On hits of slow particles (pT < 0.5 GeV): 62% against 55% for triplets
+  at 20% of hits kept.
+- **Where it doesn't, yet.** On fast particles the triplets keep more at every budget up to
+  20%: 66% against 55% at 5% of hits kept. Over all pT the two are level.
+- **Triplets first.** `build_triplet_graph_torch` keeps only the links that belong to a
+  loosely cut triplet within 5 mm of the interesting collision: 42 k instead of 1.26 M. The
+  trained model runs on them unchanged and keeps 70% at a 20% budget. On validation events,
+  windows of 3 to 10 mm gave the same result within errors. On a CPU:
+
+  | Per event on a 4-core CPU (median) | Graph | Model | Total |
+  |---|---|---|---|
+  | full graph (1.26 M links) | 480 ms | 3803 ms | 4284 ms |
+  | triplets first (42 k links) | 214 ms | 109 ms | 332 ms |
+
 - **Headroom.** With perfect per-hit positions (dashed), 84% of the fast-track hits would
   be kept with only 5% of all hits. The flat part of that curve comes from locating the
   interesting collision itself: the triplet estimate is within 0.5 mm in 12 of 15 events.
   TrackML packs its collisions very densely (about 25 per mm), which makes this hard.
 - **Speed.** **221 ms per event end to end (4.8 events/s)** on a 2/7 slice of an A100
   (MIG 2g.10gb), from hits in memory to per-hit results back on the host: 3× faster
-  than the first pipeline, with the same physics result
+  than this model's first pipeline, with the same physics result
   ([`docs/bench/trackml_speed.json`](bench/trackml_speed.json)). The same pipeline
   on a 70 W Tesla T4 inference card takes 278 ms
   ([`docs/bench/trackml_speed_t4.json`](bench/trackml_speed_t4.json)):
@@ -236,9 +246,9 @@ python3 -m venv --system-site-packages .venv && .venv/bin/pip install --no-deps 
   `notebooks/bench_filter_swan.ipynb`); a GPU port of the classic seeder is still to do.
 - **TrackML model (first version done):** per-hit collision position on open TrackML data
   at μ = 200, evaluated against classic hit selection on held-out events, with an inference
-  benchmark (graph building on the GPU and fp16 inference: 3× faster end to end). Next:
-  combine it with the triplets (rescue the hits they miss) and fuse the gather/scatter
-  kernels.
+  benchmark (graph building on the GPU and fp16 inference: 3× faster end to end than its first version), and a triplet-first graph (13× faster
+  end to end on a CPU). Next: time that on a GPU, retrain on the smaller graph, and fuse the
+  gather/scatter kernels.
 - **M2 (next):** retune the reference seeder on the benchmark setup; then train a
   local-attention model that estimates each hit's collision (z₀, plus t₀ when the hit
   has a time), used by the seeder for pileup suppression before seeding. Compare it with
