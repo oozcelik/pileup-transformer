@@ -1,0 +1,91 @@
+{
+ "device": "cpu",
+ "torch": "2.16.0+cu132",
+ "args": {
+  "data": "/tmp/w/prep",
+  "split": "test",
+  "checkpoint": [
+   "models/trackml_d64_e40/best.pt"
+  ],
+  "variants": [
+   "numpy-fp32",
+   "triplet-fp32"
+  ],
+  "device": "cpu",
+  "max_events": null,
+  "warmup": 1,
+  "repeats": 1,
+  "out_json": "docs/bench/trackml_speed_cpu.json"
+ },
+ "results": [
+  {
+   "variant": "numpy-fp32",
+   "graph": "numpy",
+   "block_dtype": "float32",
+   "compiled": false,
+   "warmup_s": 4.539201060999972,
+   "graph_ms": {
+    "median_ms": 480.34618999997747,
+    "p90_ms": 535.5325090000179,
+    "mean_ms": 457.0241380666782
+   },
+   "model_ms": {
+    "median_ms": 3802.6558540000224,
+    "p90_ms": 4237.216814800013,
+    "mean_ms": 3676.014763066662
+   },
+   "total_ms": {
+    "median_ms": 4283.6245180000105,
+    "p90_ms": 4767.53557100003,
+    "mean_ms": 4133.089433733357
+   },
+   "edges_per_event": 1264766.9333333333,
+   "hits_per_event": 27418.0,
+   "events_per_s": 0.2419497608346488,
+   "reference": true,
+   "share_of_real_hits_with_estimate": 1.0,
+   "dz_vs_ref_median_mm": 0.0,
+   "dz_vs_ref_p99_mm": 0.0,
+   "share_dz_vs_ref_above_0p1mm": 0.0,
+   "within_0p5mm_all": 0.6350843806578652,
+   "checkpoint": "models/trackml_d64_e40/best.pt",
+   "d": 64,
+   "n_params": 243616,
+   "graph_pt_min": 0.2
+  },
+  {
+   "variant": "triplet-fp32",
+   "graph": "triplets",
+   "block_dtype": "float32",
+   "compiled": false,
+   "warmup_s": 0.37767195599997194,
+   "graph_ms": {
+    "median_ms": 214.16059799992127,
+    "p90_ms": 275.4437624000502,
+    "mean_ms": 221.03664473333234
+   },
+   "model_ms": {
+    "median_ms": 109.37292800008436,
+    "p90_ms": 130.6141096000374,
+    "mean_ms": 104.25334953334489
+   },
+   "total_ms": {
+    "median_ms": 331.5304779999906,
+    "p90_ms": 403.45382780003547,
+    "mean_ms": 325.3114256000117
+   },
+   "edges_per_event": 41581.2,
+   "hits_per_event": 27418.0,
+   "events_per_s": 3.073977491431718,
+   "share_of_real_hits_with_estimate": 0.5633905562383539,
+   "dz_vs_ref_median_mm": 0.13563311100006104,
+   "dz_vs_ref_p99_mm": 16.35555648803711,
+   "share_dz_vs_ref_above_0p1mm": 0.5527876297172024,
+   "within_0p5mm_all": 0.5838024733059356,
+   "checkpoint": "models/trackml_d64_e40/best.pt",
+   "d": 64,
+   "n_params": 243616,
+   "graph_pt_min": 0.2
+  }
+ ]
+}

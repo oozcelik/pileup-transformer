@@ -11,10 +11,13 @@ Variants (--variants, default all):
   numpy-fp32          numpy graph on the CPU, model in float32 (the original pipeline)
   gpu-fp32            graph built on the device, model in float32
   gpu-fp16            ... attention blocks in float16 (z0 average stays float32)
+  triplet-fp32        triplets first: graph of only the edges in loose triplets near the
+                      interesting collision (finding it included), model in float32
+  triplet-fp16        ... attention blocks in float16
   gpu-fp16-compile    ... and torch.compile (fused kernels; compile time reported apart)
 
 Physics parity: every variant's predictions are compared with numpy-fp32 on the same
-hits (|dz| median / p99 / share above 0.1 mm) and with the truth (share of real hits
+hits (for triplet-*: the hits that still have an edge; |dz| median / p99 / share above 0.1 mm) and with the truth (share of real hits
 within 0.5 mm of their collision). A speed-up must not change these.
 
   python scripts/trackml_bench.py --data /eos/user/o/oozcelik/pileup-transformer/data/trackml_prepared \
@@ -29,13 +32,15 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from pileup_tf.model.hit_graph import HitCollisionModel, build_graph, build_graph_torch, half_blocks, to_torch
+from pileup_tf.model.hit_graph import HitCollisionModel, build_graph, build_graph_torch, build_triplet_graph_torch, half_blocks, to_torch
 
 FIELDS = ("x", "y", "z", "r", "phi", "layer", "z_coll", "noise", "pt", "hard")
 VARIANTS = {  # graph builder, block dtype, compile
     "numpy-fp32": ("numpy", None, False),
     "gpu-fp32": ("torch", None, False),
     "gpu-fp16": ("torch", torch.float16, False),
+    "triplet-fp32": ("triplets", None, False),
+    "triplet-fp16": ("triplets", torch.float16, False),
     "gpu-fp16-compile": ("torch", torch.float16, True),
 }
 
@@ -74,6 +79,8 @@ def run_variant(ckpt, events, device, variant, warmup, repeats):
     def graph(arr):
         if builder == "numpy":
             return to_torch(build_graph(arr, pt_min=pt_min), device)
+        if builder == "triplets":
+            return build_triplet_graph_torch(arr, device=device)[0]
         return build_graph_torch(arr, pt_min=pt_min, device=device)
 
     def model_fwd(g):
@@ -104,6 +111,8 @@ def run_variant(ckpt, events, device, variant, warmup, repeats):
                 t_model.append(t2 - t1)
                 t_total.append(t3 - t0)
                 if rep == 0:
+                    if builder == "triplets":  # no edge: not near the interesting collision, no estimate
+                        mu[np.setdiff1d(np.arange(len(mu)), g["dst"].cpu().numpy())] = np.nan
                     preds.append(mu)
                     n_edges.append(int(g["src"].numel()))
     out = {"variant": variant, "graph": builder, "block_dtype": str(block_dtype).replace("torch.", "") if block_dtype
@@ -118,13 +127,15 @@ def run_variant(ckpt, events, device, variant, warmup, repeats):
 
 def parity(preds, ref, events):
     """Agreement with the reference variant and with the truth, over real hits."""
-    dz, err = [], []
+    dz, err, n_real = [], [], 0
     for mu, mu_ref, arr in zip(preds, ref, events):
-        real = np.isfinite(arr["z_coll"])
+        real = np.isfinite(arr["z_coll"]) & np.isfinite(mu)
+        n_real += int(np.isfinite(arr["z_coll"]).sum())
         dz.append(np.abs(mu - mu_ref)[real])
         err.append(np.abs(mu - arr["z_coll"])[real])
     dz, err = np.concatenate(dz), np.concatenate(err)
-    return {"dz_vs_ref_median_mm": float(np.median(dz)), "dz_vs_ref_p99_mm": float(np.percentile(dz, 99)),
+    return {"share_of_real_hits_with_estimate": len(err) / n_real,
+            "dz_vs_ref_median_mm": float(np.median(dz)), "dz_vs_ref_p99_mm": float(np.percentile(dz, 99)),
             "share_dz_vs_ref_above_0p1mm": float(np.mean(dz > 0.1)), "within_0p5mm_all": float(np.mean(err < 0.5))}
 
 

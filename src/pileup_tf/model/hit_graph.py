@@ -21,7 +21,7 @@ import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
-from ..trackml import B_FIELD, pair_edges
+from ..trackml import B_FIELD, hard_scatter_z, pair_edges
 
 N_LAYERS = 4
 HIT_FEATURES = 4 + N_LAYERS  # r, z, cos phi, sin phi, one-hot layer
@@ -86,6 +86,64 @@ def pair_edges_torch(r, z, phi, layer, n_layers: int, pt_min: float = 0.5, z0_ma
     return i, o, z0, dphi, pt_est
 
 
+def triplets_torch(r, z, phi, layer, n_layers: int, pt_min: float = 0.2, dz0_max: float = 3.0,
+                   dphi_max: float = 0.03):
+    """trackml.layer_triplets in torch: three hits on consecutive layers whose two pairs
+    point to the same z0 (within dz0_max) and line up in azimuth (within dphi_max).
+    Returns a dict with a, b, c (hit indices), za, zb (z0 of the inner and outer pair),
+    dphi1, dphi2 (signed azimuth steps), resid (azimuth miss of the third hit) and pt."""
+    i, o, z0, dphi, pt = pair_edges_torch(r, z, phi, layer, n_layers, pt_min, skip=False)
+    order = torch.argsort(i)
+    inner = i[order]  # pairs sorted by inner hit: the continuations of a pair ending on hit b
+    start = torch.searchsorted(inner, o, side="left")
+    count = torch.searchsorted(inner, o, side="right") - start
+    first = torch.repeat_interleave(torch.arange(i.numel(), device=r.device), count)
+    offset = torch.arange(first.numel(), device=r.device) - torch.repeat_interleave(torch.cumsum(count, 0) - count, count)
+    second = order[torch.repeat_interleave(start, count) + offset]
+    ok = (z0[first] - z0[second]).abs() < dz0_max
+    first, second = first[ok], second[ok]
+    a, b, c = i[first], o[first], o[second]
+    resid = (dphi[second] - dphi[first] / (r[b] - r[a]) * (r[c] - r[b])).abs()
+    ok = resid < dphi_max
+    a, b, c, first, second, resid = a[ok], b[ok], c[ok], first[ok], second[ok], resid[ok]
+    return {"a": a, "b": b, "c": c, "za": z0[first], "zb": z0[second], "dphi1": dphi[first],
+            "dphi2": dphi[second], "resid": resid, "pt": pt[first]}
+
+
+def build_triplet_graph_torch(arrays: dict, pt_min: float = 0.2, dz0_max: float = 3.0, dphi_max: float = 0.03,
+                              z_window: float = 5.0, device="cpu"):
+    """Triplet-first graph: only the hit pairs that are part of a loosely cut triplet
+    pointing within z_window (mm) of the interesting collision. A few percent of the
+    edges of build_graph_torch, same features, so a model trained on the full graph runs on
+    it unchanged. Hits without an edge are not near the interesting collision: drop them.
+
+    The interesting collision is located from the same triplets, with the tighter default
+    cuts of trackml.layer_triplets (pT > 0.5 GeV, 1 mm, 0.01), no truth involved.
+    Returns the graph and that z (nan, and an empty graph, if no triplet gives one)."""
+    def t(k, dtype):
+        return torch.as_tensor(np.asarray(arrays[k]), device=device).to(dtype)
+
+    r, z, phi = t("r", torch.float64), t("z", torch.float64), t("phi", torch.float64)
+    layer = t("layer", torch.int64)
+    tr = triplets_torch(r, z, phi, layer, N_LAYERS, pt_min, dz0_max, dphi_max)
+    a, b, c, z_mean = tr["a"], tr["b"], tr["c"], 0.5 * (tr["za"] + tr["zb"])
+
+    # azimuth windows of pair_edges at 0.5 GeV, per inner layer
+    med = torch.stack([torch.quantile(r[layer == k], 0.5) if (layer == k).any() else r.new_tensor(0.0)
+                       for k in range(N_LAYERS)])
+    win = (med[1:] - med[:-1]) / (2 * 0.5 / (0.3 * B_FIELD) * 1e3) * 1.3
+    tight = ((tr["dphi1"].abs() <= win[layer[a]]) & (tr["dphi2"].abs() <= win[layer[b]])
+             & ((tr["za"] - tr["zb"]).abs() < 1.0) & (tr["resid"] < 0.01))
+    z_ref = hard_scatter_z(z_mean[tight].cpu().numpy(), tr["pt"][tight].cpu().numpy())
+
+    near = (z_mean - z_ref).abs() < z_window
+    n = r.numel()
+    pairs = torch.unique(torch.cat([a[near] * n + b[near], b[near] * n + c[near]]))  # each pair once
+    i, o = torch.div(pairs, n, rounding_mode="floor"), pairs % n
+    z0 = z[i] - r[i] * (z[o] - z[i]) / (r[o] - r[i])
+    return _graph_from_pairs(r, z, phi, layer, i, o, z0), z_ref
+
+
 def build_graph_torch(arrays: dict, pt_min: float = 0.5, z0_max: float = 25.0, device="cpu") -> dict:
     """build_graph on a torch device (e.g. the GPU): same nodes, edges and features, as
     torch tensors ready for the model. arrays: per-hit numpy arrays (r, z, phi, layer)."""
@@ -94,7 +152,15 @@ def build_graph_torch(arrays: dict, pt_min: float = 0.5, z0_max: float = 25.0, d
 
     r, z, phi = t("r", torch.float64), t("z", torch.float64), t("phi", torch.float64)
     layer = t("layer", torch.int64)
-    i, o, z0, dphi, pt = pair_edges_torch(r, z, phi, layer, N_LAYERS, pt_min, z0_max)
+    i, o, z0, _, _ = pair_edges_torch(r, z, phi, layer, N_LAYERS, pt_min, z0_max)
+    return _graph_from_pairs(r, z, phi, layer, i, o, z0)
+
+
+def _graph_from_pairs(r, z, phi, layer, i, o, z0) -> dict:
+    """Node features, directed edges and edge features for the hit pairs (i inner, o outer)."""
+    d = phi[o] - phi[i]
+    dphi = torch.atan2(torch.sin(d), torch.cos(d))
+    pt = 0.3 * B_FIELD * (r[o] - r[i]) / (2 * dphi.abs().clamp(min=1e-6)) * 1e-3
     onehot = nn.functional.one_hot(layer, N_LAYERS).float()
     nodes = torch.cat([torch.stack([r / 100, z / 300, torch.cos(phi), torch.sin(phi)], 1).float(), onehot], 1)
     skip = (layer[o] - layer[i] > 1).double()
