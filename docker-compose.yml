@@ -1,0 +1,50 @@
+# docker compose: named, repeatable commands for the image in ./Dockerfile.
+#   docker compose run --rm test         run the test suite
+#   docker compose run --rm fetch-data   download 100 open TrackML events into ./data
+#   docker compose run --rm eval         evaluate the trained model on the 15 test events (CPU)
+#   docker compose --profile gpu run --rm eval-gpu   same on an NVIDIA GPU, fp16
+# Results land in ./outputs on your machine (both folders are git-ignored).
+
+x-common: &common
+  image: pileup-tf:cpu
+  build:
+    context: .
+  volumes:
+    - ./data:/data          # TrackML events live outside the image
+    - ./outputs:/app/outputs
+
+services:
+  test:
+    <<: *common
+    command: python -m pytest -q -p no:cacheprovider
+
+  fetch-data:
+    <<: *common
+    command: python scripts/fetch_trackml.py --archive train_1.zip --n-events 100 --out /data/trackml
+
+  eval:
+    <<: *common
+    command: >
+      python scripts/trackml_eval.py --data /data/trackml --split test
+      --checkpoint models/trackml_d64_e40/best.pt --device cpu
+      --out-json outputs/trackml_eval.json --out-png outputs/trackml_eval.png
+
+  eval-gpu:
+    <<: *common
+    profiles: ["gpu"]       # only started when asked for, so CPU-only machines are not affected
+    image: pileup-tf:gpu
+    build:
+      context: .
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu124
+    command: >
+      python scripts/trackml_eval.py --data /data/trackml --split test
+      --checkpoint models/trackml_d64_e40/best.pt --device cuda --precision fp16
+      --out-json outputs/trackml_eval_fp16.json --out-png outputs/trackml_eval_fp16.png
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
